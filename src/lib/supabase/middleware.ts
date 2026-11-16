@@ -20,7 +20,10 @@ export async function updateSession(request: NextRequest) {
           cookiesToSet.forEach(({ name, value, options }) =>
             supabaseResponse.cookies.set(name, value, options),
           )
-          Object.entries(headers).forEach(([key, value]) =>
+          // Hardening: `headers` is not part of the documented cookie shape and
+          // is not guaranteed by every @supabase/ssr version, so guard before
+          // iterating. Behaviour for the guide's cookie contract is unchanged.
+          Object.entries(headers ?? {}).forEach(([key, value]) =>
             supabaseResponse.headers.set(key, value),
           )
         },

@@ -2,6 +2,12 @@ import Image from 'next/image'
 
 import { LoginForm } from '@/components/auth/LoginForm'
 
+// Next.js 16 Cache Components: reading `searchParams` cannot be part of a
+// prerendered static shell, so this route blocks on the server. Without this
+// line `npm run build` fails with blocking-prerender-dynamic.
+// See docs/pm/README.md before changing it.
+export const instant = false
+
 export default async function LoginPage({
   searchParams,
 }: {
