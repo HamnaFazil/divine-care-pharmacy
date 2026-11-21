@@ -7,7 +7,11 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
-  ],
+  /*
+   * Only the routes that actually read the session run through Supabase: the
+   * staff area (protected) and the login screen (cookie rotation). Public pages
+   * skip this entirely, so they stay static and are not slowed down by an auth
+   * round trip.
+   */
+  matcher: ['/staff/:path*', '/login'],
 }
