@@ -14,7 +14,9 @@ export function LoginForm({ next }: { next?: string }) {
     null,
   )
   const [showPassword, setShowPassword] = useState(false)
-  const inactive = state?.error?.includes('inactive') ?? false
+  // A classified flag from the action, not a substring of the message, so
+  // rewording a message cannot change how it is presented.
+  const isNotice = state?.kind === 'inactive' || state?.kind === 'unavailable'
 
   return (
     <form action={formAction} className="flex flex-col gap-4">
@@ -27,7 +29,9 @@ export function LoginForm({ next }: { next?: string }) {
           name="email"
           type="email"
           autoComplete="email"
+          autoFocus
           required
+          disabled={pending}
           className="h-10"
         />
       </div>
@@ -37,8 +41,10 @@ export function LoginForm({ next }: { next?: string }) {
           <Label htmlFor="password">Password</Label>
           <button
             type="button"
-            className="text-sm font-medium text-[#1E7A1C] underline-offset-4 hover:underline"
+            className="text-brand-green text-sm font-medium underline-offset-4 hover:underline"
             onClick={() => setShowPassword((current) => !current)}
+            aria-pressed={showPassword}
+            aria-controls="password"
           >
             {showPassword ? 'Hide' : 'Show'}
           </button>
@@ -49,26 +55,31 @@ export function LoginForm({ next }: { next?: string }) {
           type={showPassword ? 'text' : 'password'}
           autoComplete="current-password"
           required
+          disabled={pending}
           className="h-10"
         />
       </div>
 
       {state?.error ? (
         <p
-          className={
-            inactive
-              ? 'text-sm text-amber-700'
-              : 'text-sm text-red-700'
-          }
           role="alert"
+          aria-live="assertive"
+          className={
+            isNotice ? 'text-sm text-amber-700' : 'text-destructive text-sm'
+          }
         >
           {state.error}
         </p>
       ) : null}
 
-      <Button type="submit" disabled={pending} className="h-10 w-full">
-        {pending ? <Loader2 className="animate-spin" /> : null}
-        Log In
+      <Button
+        type="submit"
+        disabled={pending}
+        aria-busy={pending}
+        className="h-10 w-full"
+      >
+        {pending ? <Loader2 className="animate-spin" aria-hidden /> : null}
+        {pending ? 'Logging in…' : 'Log In'}
       </Button>
     </form>
   )
