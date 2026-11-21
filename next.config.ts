@@ -8,10 +8,17 @@ const securityHeaders = [
     key: 'Permissions-Policy',
     value: 'camera=(), microphone=(), geolocation=()',
   },
+  // Only honoured over HTTPS; ignored on http://localhost.
+  {
+    key: 'Strict-Transport-Security',
+    value: 'max-age=63072000; includeSubDomains',
+  },
+  { key: 'X-DNS-Prefetch-Control', value: 'off' },
 ]
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Do not advertise the framework version in response headers.
+  poweredByHeader: false,
   cacheComponents: true,
   partialPrefetching: true,
   async headers() {
