@@ -4,11 +4,15 @@ These notes record what the application enforces in code, and which Supabase
 dashboard settings still have to be confirmed by someone with access to the
 project. They were not changed from this repository.
 
-Last updated: 20 November 2026, on `work/assigned-development`. Everything
+Last updated: 21 November 2026, on `work/assigned-development`. Everything
 under "Enforced in the app" was confirmed with `npm run lint`,
-`npm run typecheck`, `npm test` and `npm run build` on that branch. Nothing
-under it has been exercised against a real Supabase project yet — see
-"Not yet verified".
+`npm run typecheck`, `npm test` and `npm run build` on that branch. The
+security headers were additionally observed on local `next dev` responses on
+21 November 2026 — over plain HTTP on loopback, not on the live HTTPS site.
+The Content Security Policy is Report-Only and blocks nothing; it has its own
+section below and is not part of what this section calls enforced. Nothing
+here has been exercised against a real Supabase project yet — see "Not yet
+verified".
 
 ## Enforced in the app
 
@@ -31,9 +35,9 @@ that matches `/(.*)`:
 `poweredByHeader: false` removes the `X-Powered-By: Next.js` header, so the
 framework version is not advertised.
 
-There is no `Content-Security-Policy` yet. Adding one needs every script,
-style and image source inventoried first, so it is left as follow-up work
-rather than shipped half-configured.
+A `Content-Security-Policy-Report-Only` header is also set on every response.
+It is **not** an enforcing policy: it reports what would have been blocked and
+blocks nothing. See "Content Security Policy (Report-Only)" below.
 
 ### Route protection
 
@@ -183,6 +187,112 @@ not make brute force impossible.
   missing value produces one clear error rather than `undefined` reaching the
   SDK.
 
+## Content Security Policy (Report-Only)
+
+`next.config.ts` adds `Content-Security-Policy-Report-Only` beside the headers
+above, through the same `headers()` rule. It is deliberately **not** an
+enforcing `Content-Security-Policy` header:
+
+- A browser may display `[Report Only] Refused to …` messages in its
+  developer console. In Report-Only mode, those resources are not blocked.
+- No CSP reporting endpoint (`report-uri` or `report-to`) is configured, so the
+  browser does not send violation reports to this application or to any
+  external service. Violations are still reported in the visitor's own browser
+  developer console or local diagnostic tools.
+- The application is therefore **not** CSP-enforced and should not be described
+  as CSP-hardened. Switching to an enforcing policy is follow-up work, and only
+  once observed violations have been driven to zero.
+
+### Directives
+
+- `default-src 'self'` — anything not named below may only load from this
+  origin.
+- `script-src 'self' 'unsafe-inline'`, with `'unsafe-eval'` added in
+  **development only**.
+- `style-src 'self' 'unsafe-inline'`.
+- `img-src 'self' blob: data:`.
+- `font-src 'self'` — Inter is self-hosted, so no font CDN is needed.
+- `connect-src 'self'` plus the configured Supabase origin over HTTPS.
+- `frame-src 'none'` and `object-src 'none'` — nothing may be embedded.
+- `form-action 'self'` — forms may only post back to this site.
+- `base-uri 'none'` — an injected `<base>` tag cannot re-point relative URLs.
+- `frame-ancestors 'none'` — the CSP-level duplicate of
+  `X-Frame-Options: DENY`.
+
+No wildcard (`*`) source, no `ws:` or `wss:` source, and no plain `http:`
+origin appears in the policy.
+
+`'unsafe-inline'` is on `script-src` and `style-src` because of behaviour
+observed in the built pages, not by preference:
+
+- Next.js streams its bootstrap data as inline `<script>` elements; the built
+  HTML contains those inline scripts and no nonces.
+- A nonce-based policy is incompatible with the Cache Components / partial
+  prerendering mode this app is built with, so a nonce cannot simply be added.
+- The toast layer (sonner) injects a `<style>` element at runtime and the Base
+  UI positioners set inline `style` attributes. A nonce cannot cover either.
+
+`'unsafe-eval'` is present only because `NODE_ENV` is `development` under
+`next dev`; the production value of the policy omits it.
+
+No websocket source is listed. The development hot-reload socket is opened on
+the page's own origin, which `'self'` already covers, and a local browser
+session connected without a `ws:` entry.
+
+### Supabase origin
+
+`connect-src` has to name Supabase because the browser talks to it directly
+for sign-in and data. The origin is derived from `NEXT_PUBLIC_SUPABASE_URL`,
+the same public variable the app itself reads:
+
+- An `https:` URL is accepted.
+- A plain `http:` URL is accepted **only** for a loopback host (`localhost`,
+  `127.0.0.1` or `[::1]`) and **only** while `NODE_ENV` is `development`, so a
+  Supabase instance on the same machine can be used locally.
+- A missing value, a value that is not an absolute URL, or a plain-HTTP
+  non-loopback URL **throws while the config loads**. The build or the dev
+  server fails loudly instead of emitting a permissive origin, or an
+  `undefined` one that would silently block sign-in later.
+
+The actual project URL is deliberately not recorded here, and no key,
+environment value or credential appears in this document.
+
+### Local verification, 21 November 2026
+
+Checked against the local development server on loopback HTTP:
+
+| Route    | Status | Redirect                         |
+| -------- | ------ | -------------------------------- |
+| `/`      | 200    | —                                |
+| `/login` | 200    | —                                |
+| `/staff` | 307    | `location: /login?next=%2Fstaff` |
+
+- `Content-Security-Policy-Report-Only` was present on all three responses,
+  with the same value each time.
+- The enforcing `Content-Security-Policy` header was **absent** on all three.
+- The other security headers listed above were present, and `X-Powered-By` was
+  absent.
+- Loading `/`, `/login` and `/staff` in a browser produced **no** Report-Only
+  violations on these unauthenticated routes. `/staff` redirected to the login
+  screen, as expected without a session.
+
+What this does not establish is listed below; none of it has been resolved.
+
+### Outstanding limitations
+
+1. The observed Supabase origin was a placeholder (`example.supabase.co`), so
+   the policy has never been exercised against a real Supabase project.
+2. The authenticated staff area and the real sign-in flow were not tested; the
+   only route covered behind the login wall was the redirect away from it.
+3. Production HTTP responses were not tested. The production value of the
+   policy — the one without `'unsafe-eval'` — has not been served and read
+   back; only the development value was observed.
+4. Report-Only mode does not block violating resources. It records them, so it
+   offers no protection on its own.
+5. A browser check of three unauthenticated routes does not prove complete
+   application compatibility. Authenticated pages, the Supabase round trip and
+   anything that shows a toast remain unobserved.
+
 ## Automated tests
 
 `npm test` runs Node's built-in test runner against `tests/*.test.ts` with no
@@ -224,9 +334,11 @@ passing:
 - No successful or failed sign-in, session refresh or logout has been run
   against a real Supabase project. The auth flow is type-checked and its
   helpers are unit tested; it is not runtime tested.
-- The security headers have not been observed on a live HTTPS response. They
-  are configuration, confirmed by reading `next.config.ts` and by a successful
-  production build.
+- The security headers, including the Report-Only CSP header, have been
+  observed only on local `next dev` responses over loopback HTTP (21 November
+  2026). They have not been observed on a live HTTPS response.
+- The enforcing CSP has not been enabled, so no page has ever been loaded under
+  an enforcing policy.
 - Row-level security has not been probed with the anon key.
 
 ## Supabase dashboard (not changed from here)
@@ -252,8 +364,9 @@ are still to be confirmed in the dashboard:
 ## Pre-launch checks still to run on the live site
 
 - Log out and open each `/staff` address.
-- Confirm all six headers from `next.config.ts` are present on the live HTTPS
-  response, and that `X-Powered-By` is absent.
+- Confirm all seven headers from `next.config.ts` — the six enforcement
+  headers plus `Content-Security-Policy-Report-Only` — are present on the live
+  HTTPS response, and that `X-Powered-By` is absent.
 - Search the downloaded site files for the first ten characters of the service
   key. It must not appear.
 - Confirm `git log -p` contains no real keys.
