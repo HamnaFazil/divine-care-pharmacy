@@ -36,6 +36,15 @@ Rules:
   `src/lib/supabase/env.ts`. A missing service-role key makes
   `createAdminClient()` throw by name instead of quietly running as an
   anonymous user.
+- `NEXT_PUBLIC_SUPABASE_URL` is also read while `next.config.ts` loads,
+  because the Report-Only CSP header names that origin. It must be set for
+  `next build`, `next dev`, CI and the host's own build. A missing value, a
+  value that is not an absolute URL, or a plain-HTTP value for a non-loopback
+  host stops the configuration from loading, so the build fails before any page
+  is compiled. Production needs an `https://` URL; `http://` is accepted only
+  for `localhost`, `127.0.0.1` or `[::1]` while `NODE_ENV` is `development`.
+  See "Security headers and the Content Security Policy" below and
+  `docs/security-notes.md`.
 - Share values through the team password manager, not chat.
 
 ## Client address for rate limiting
@@ -87,6 +96,47 @@ the release must be stopped.
 
 The build reads `.env.local` when it is present locally, which is expected. Do
 not paste its contents into a ticket, a commit or a chat message.
+
+## Security headers and the Content Security Policy
+
+`next.config.ts` sets seven headers on every response, through one `headers()`
+rule that matches `/(.*)`:
+
+- the six enforcement headers: `X-Frame-Options`,
+  `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`,
+  `Strict-Transport-Security` and `X-DNS-Prefetch-Control`;
+- `Content-Security-Policy-Report-Only`.
+
+The policy is **Report-Only, not enforcing.** The application sends no
+enforcing `Content-Security-Policy` header, configures no `report-uri` or
+`report-to` endpoint, and **does not block** a resource that would violate the
+policy. A browser may list such a resource in its own developer console. Do
+not describe the site as CSP-enforced or CSP-hardened, and do not present this
+header as protection. `docs/security-notes.md` holds the full reasoning.
+
+What the policy allows, and why:
+
+- `default-src 'self'`, with `img-src 'self' blob: data:` and
+  `font-src 'self'`; Inter is self-hosted, so no font CDN is needed.
+- `script-src 'self' 'unsafe-inline'` and `style-src 'self' 'unsafe-inline'`.
+  Next.js streams its bootstrap data as inline scripts without a nonce, and a
+  nonce does not work with the Cache Components mode this app builds with. The
+  toast layer injects a `<style>` element at runtime, and the Base UI
+  positioners set inline style attributes. A nonce cannot cover either.
+- `'unsafe-eval'` is added **in development only**; the production policy omits
+  it.
+- `connect-src 'self'` plus the origin of `NEXT_PUBLIC_SUPABASE_URL`, because
+  the browser talks to Supabase directly for sign-in and data.
+- `frame-src 'none'`, `object-src 'none'`, `form-action 'self'`,
+  `base-uri 'none'` and `frame-ancestors 'none'`.
+
+No wildcard (`*`) source, no `ws:` or `wss:` source and no plain `http:` origin
+appears in the policy. The development hot-reload socket uses the page's own
+origin, which `'self'` already covers.
+
+Moving to an enforcing header is not part of this iteration; it needs the
+observed violations driven to zero on the deployed site first. Nothing in this
+repository proves that the application is compatible with an enforcing policy.
 
 ## Deploy
 
@@ -141,8 +191,11 @@ On a phone, over HTTPS (the padlock):
 - Confirm a booking.
 - Add stock.
 - Open the low-stock order list.
-- Confirm all six headers from `next.config.ts` are on a live response, and
-  that `X-Powered-By` is absent.
+- Confirm all seven headers from `next.config.ts` — the six enforcement
+  headers plus `Content-Security-Policy-Report-Only` — are on a live response,
+  and that `X-Powered-By` is absent.
+- Confirm that no enforcing `Content-Security-Policy` header is present, and
+  that the live policy contains no `'unsafe-eval'`.
 - Log out and try every `/staff` address.
 - Search the downloaded files for the first ten characters of the service
   key. It must not appear.
