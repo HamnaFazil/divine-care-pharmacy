@@ -75,6 +75,18 @@ export default function ProductsPage() {
           </select>
         </div>
       </div>
+            <button
+        type="button"
+        onClick={() => {
+          setSearch('')
+          setCategory('')
+          setStatus('active')
+        }}
+        className="rounded-md border px-4 py-2 text-[#0B4D12]"
+      >
+        Clear Filters
+      </button>
+
 
       <div className="rounded-lg border bg-white p-6 text-center">
         <p>No products yet. Add your first product.</p>
