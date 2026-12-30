@@ -191,6 +191,21 @@ async function insertAppointment(
   }
 }
 
+export type ValidateAppointmentResult =
+  | { ok: true; data: AppointmentPayload }
+  | { ok: false; fieldErrors: Record<string, string[]> }
+
+/** Runs the shared Zod schema without saving anything. */
+export function validateAppointmentInput(
+  input: unknown,
+): ValidateAppointmentResult {
+  const parsed = appointmentInputSchema.safeParse(input)
+  if (!parsed.success) {
+    return { ok: false, fieldErrors: toFieldErrors(parsed.error) }
+  }
+  return { ok: true, data: parsed.data }
+}
+
 export async function createAppointment(
   input: unknown,
 ): Promise<CreateAppointmentResult> {
@@ -205,16 +220,16 @@ export async function createAppointment(
     }
   }
 
-  const parsed = appointmentInputSchema.safeParse(input)
-  if (!parsed.success) {
+  const validated = validateAppointmentInput(input)
+  if (!validated.ok) {
     return {
       ok: false,
       error: 'Please check the form and try again.',
-      fieldErrors: toFieldErrors(parsed.error),
+      fieldErrors: validated.fieldErrors,
     }
   }
 
-  const data = parsed.data
+  const data = validated.data
 
   try {
     // getDaySlots checks that the service exists and is active, applies the
