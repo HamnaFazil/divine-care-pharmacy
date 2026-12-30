@@ -80,14 +80,14 @@ export function Header() {
         </nav>
 
         <div className="flex items-center gap-2">
-          <Link
-            href="/book"
-            className={buttonVariants({
-              className: 'hidden h-10 px-4 md:inline-flex',
-            })}
-          >
-            Book Appointment
-          </Link>
+          <span className="hidden md:inline-flex">
+            <Link
+              href="/book"
+              className={buttonVariants({ className: 'h-10 px-4' })}
+            >
+              Book Appointment
+            </Link>
+          </span>
 
           <Sheet>
             <SheetTrigger
@@ -117,6 +117,7 @@ export function Header() {
                   return (
                     <SheetClose
                       key={link.href}
+                      nativeButton={false}
                       render={<Link href={link.href} />}
                       aria-current={active ? 'page' : undefined}
                       className={cn(
@@ -134,6 +135,7 @@ export function Header() {
               </nav>
               <div className="mt-auto space-y-3 border-t p-4">
                 <SheetClose
+                  nativeButton={false}
                   render={<Link href="/book" />}
                   className={buttonVariants({ className: 'h-10 w-full' })}
                 >
