@@ -89,7 +89,9 @@ export default function ProductsPage() {
 
 
       <div className="rounded-lg border bg-white p-6 text-center">
-        <p>No products yet. Add your first product.</p>
+        <p> {search || category || status !== 'active'
+    ? 'No products match your filters.'
+    : 'No products yet. Add your first product.'}</p>
         <button
           type="button"
           onClick={() => setShowForm(true)}
