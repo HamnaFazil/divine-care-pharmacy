@@ -14,7 +14,7 @@ the production environment values, or the Supabase project.
 
 ## Environment variables
 
-The app reads four variables. The names are the same as `.env.example`, and the
+The deployment uses four variables. Only three of them are read by app code. The names are the same as `.env.example`, and the
 `NEXT_PUBLIC_` prefix decides whether a value may reach the browser.
 
 | Name | Scope | Used for |
@@ -22,7 +22,7 @@ The app reads four variables. The names are the same as `.env.example`, and the
 | `NEXT_PUBLIC_SUPABASE_URL` | Public, inlined at build time | Supabase endpoint for the browser and server clients |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public, inlined at build time | Anonymous key; every query still obeys row-level security |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-only | Read only by `src/lib/supabase/admin.ts`; bypasses RLS, so it must never be prefixed `NEXT_PUBLIC_` |
-| `NEXT_PUBLIC_SITE_URL` | Public, inlined at build time | The site origin used in Supabase redirect URLs, including `https://` |
+| `NEXT_PUBLIC_SITE_URL` | Public, inlined at build time | The live site origin, including `https://`. Recorded for the Supabase Auth settings. The application code does not read this variable and it does not control redirects. |
 
 Rules:
 
@@ -45,6 +45,7 @@ Rules:
   for `localhost`, `127.0.0.1` or `[::1]` while `NODE_ENV` is `development`.
   See "Security headers and the Content Security Policy" below and
   `docs/security-notes.md`.
+- Supabase Auth Site URL and redirect URLs are set in the Supabase dashboard (Authentication > URL Configuration). `NEXT_PUBLIC_SITE_URL` records the same live origin in the host settings, but the app does not read it.
 - Share values through the team password manager, not chat.
 
 ## Client address for rate limiting
@@ -169,12 +170,14 @@ These are not deployment steps; they are work owned elsewhere and must be done
 first or the login screen will refuse every account:
 
 - **TH-1a (Thamilini):** the `profiles` table, its trigger and its RLS
-  policies do not exist in this repository — `supabase/` holds only
-  `.gitkeep`. The contract is in `docs/pm/th-1a-contract.md`. Until it is
-  applied, every `profiles` lookup fails: the login action answers with its
-  retryable "Something went wrong" message instead of signing anyone in,
-  `requireUser()` finds no usable profile, and `/login` shows the retry notice
-  rather than forwarding anyone to `/staff`.
+  policies are in open PR #4 (`feature/TH-1a-database`). They are not merged
+  to `develop`: `supabase/` on `develop` still holds only `.gitkeep`. The
+  contract is in `docs/pm/th-1a-contract.md`. Until PR #4 is approved, merged
+  and applied to the production Supabase project, every `profiles` lookup
+  fails: the login action answers with its retryable "Something went wrong"
+  message instead of signing anyone in, `requireUser()` finds no usable
+  profile, and `/login` shows the retry notice rather than forwarding anyone
+  to `/staff`.
 - The Supabase project itself, a real staff user and the dashboard settings in
   `docs/security-notes.md` are still outstanding.
 

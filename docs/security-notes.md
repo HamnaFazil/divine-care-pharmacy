@@ -4,7 +4,7 @@ These notes record what the application enforces in code, and which Supabase
 dashboard settings still have to be confirmed by someone with access to the
 project. They were not changed from this repository.
 
-Last updated: 21 November 2026, on `work/assigned-development`. Everything
+Last updated: 31 December 2026 (status notes only). The checks described below were last run on 21 November 2026 on `work/assigned-development`. Everything
 under "Enforced in the app" was confirmed with `npm run lint`,
 `npm run typecheck`, `npm test` and `npm run build` on that branch. The
 security headers were additionally observed on local `next dev` responses on
@@ -326,11 +326,12 @@ extra dependency. As of this update it runs 54 tests, all passing:
 These are blocked on work outside this branch. They must not be reported as
 passing:
 
-- No `profiles` table, trigger or RLS policy exists in this repository
-  (`supabase/` contains only `.gitkeep`). The TH-1a contract is in
-  `docs/pm/th-1a-contract.md`. Until it is applied, the login success path
-  logs a profile lookup failure and treats the account as unusable, so no
-  successful sign-in can be demonstrated.
+- The `profiles` table, trigger and RLS policies are in open PR #4
+  (`feature/TH-1a-database`). They are not merged to `develop`, where
+  `supabase/` contains only `.gitkeep`. The TH-1a contract is in
+  `docs/pm/th-1a-contract.md`. Until PR #4 is merged and applied to a real
+  project, the login success path logs a profile lookup failure and treats
+  the account as unusable, so no successful sign-in can be demonstrated.
 - No successful or failed sign-in, session refresh or logout has been run
   against a real Supabase project. The auth flow is type-checked and its
   helpers are unit tested; it is not runtime tested.

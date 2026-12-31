@@ -85,7 +85,7 @@ git checkout develop
 5. Announce that the iteration is closed and that the next one starts from
    `develop`.
 
-Current tags in the repository: **none yet**. No release has been made.
+Release status: no iteration release has been made and no `iteration-*` tag exists. PR #1 merged `develop` into `main`; PR #2 and PR #5 are merged into `develop`; PR #3 and PR #4 are still open. The only tag is `wip-pre-split`. It exists in the local clone only and is not on the remote repository. It is a working tag, not a release tag.
 
 ## Weekly routine
 
@@ -101,10 +101,11 @@ Current tags in the repository: **none yet**. No release has been made.
 
 | Blocker | Effect |
 | --- | --- |
-| `TH-1a` migration missing from the repository | Nobody can test login, RLS or any staff screen against a real database. |
+| `TH-1a` is in open PR #4 and not merged to `develop` | `profiles` and RLS do not exist on `develop`. Nobody can test login, RLS or any staff screen against a real database until it is approved, merged and applied. |
 | No shared `.env.local` values | The app cannot be run with a real Supabase project. |
-| `docs/clone-url` branch is unmerged | Contains a small README clone-instruction fix; needs a review, not deletion. |
-| `main` holds only the initial commit | The first release pull request will be large; decide with Thamilini what `main` should represent. |
+| `AT-1` is in open PR #3 | Waiting on review before merge. |
+| Iteration 5 branches are not merged | HA-2 is the only merged feature task from the outstanding Iteration 5 work. PR #2 is also merged into `develop`, but it is a documentation change only. SU-1, SU-2a, SU-2b, SU-3, SA-1 and TH-1a have branches but no merged PR. TH-1b, AT-2a, AT-2b, TH-2 and TH-3 have no branch yet. HA-3 deployment stays blocked. |
+| `main` matches `develop` through PR #1 | The next release pull request (`develop` → `main`) is `Release: Iteration 6`, after all Iteration 5 branches are merged. |
 
 ## Honesty rule for the final report
 
