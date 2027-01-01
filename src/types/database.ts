@@ -249,16 +249,13 @@ export type Database = {
     Views: {
       stock_levels: {
         Row: {
-          brand: string | null
           category: string | null
-          cost_price: number | null
           current_stock: number | null
-          generic_name: string | null
           is_active: boolean | null
           name: string | null
           product_id: string | null
           reorder_level: number | null
-          selling_price: number | null
+          supplier_name: string | null
           unit: string | null
         }
         ComputedFields: never
