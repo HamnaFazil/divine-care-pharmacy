@@ -1,0 +1,233 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+import {
+  LOGIN_CLIENT_LIMIT,
+  RateLimiter,
+  checkLoginLimits,
+  clientAddressFromHeaders,
+  loginAttemptLimiter,
+  loginClientLimiter,
+  recordLoginFailure,
+} from '../src/lib/rate-limit.ts'
+
+function limiterWith(
+  options: { limit: number; windowMs: number; maxKeys?: number },
+  clock: { now: number },
+) {
+  return new RateLimiter(options, () => clock.now)
+}
+
+test('allows attempts up to the limit, then refuses', () => {
+  const clock = { now: 1_000 }
+  const limiter = limiterWith({ limit: 3, windowMs: 60_000 }, clock)
+
+  assert.deepEqual(limiter.check('staff@example.com'), {
+    allowed: true,
+    remaining: 3,
+  })
+
+  limiter.recordFailure('staff@example.com')
+  assert.deepEqual(limiter.check('staff@example.com'), {
+    allowed: true,
+    remaining: 2,
+  })
+
+  limiter.recordFailure('staff@example.com')
+  limiter.recordFailure('staff@example.com')
+
+  const blocked = limiter.check('staff@example.com')
+  assert.equal(blocked.allowed, false)
+  if (!blocked.allowed) {
+    assert.ok(blocked.retryAfterSeconds >= 1)
+    assert.ok(blocked.retryAfterSeconds <= 60)
+  }
+})
+
+test('a successful sign-in does not spend the budget', () => {
+  const clock = { now: 0 }
+  const limiter = limiterWith({ limit: 5, windowMs: 60_000 }, clock)
+
+  // Fifty checks and no failures: still fully available.
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    assert.equal(limiter.check('staff@example.com').allowed, true)
+  }
+  assert.equal(limiter.size, 0, 'check() must not create a bucket')
+
+  limiter.recordFailure('staff@example.com')
+  assert.deepEqual(limiter.check('staff@example.com'), {
+    allowed: true,
+    remaining: 4,
+  })
+})
+
+test('tracks each key independently', () => {
+  const clock = { now: 0 }
+  const limiter = limiterWith({ limit: 1, windowMs: 60_000 }, clock)
+
+  limiter.recordFailure('a@example.com')
+  assert.equal(limiter.check('a@example.com').allowed, false)
+  assert.equal(limiter.check('b@example.com').allowed, true)
+})
+
+test('the window resets once it expires', () => {
+  const clock = { now: 0 }
+  const limiter = limiterWith({ limit: 1, windowMs: 1_000 }, clock)
+
+  limiter.recordFailure('a')
+  assert.equal(limiter.check('a').allowed, false)
+  clock.now = 999
+  assert.equal(limiter.check('a').allowed, false)
+  clock.now = 1_000
+  assert.equal(limiter.check('a').allowed, true)
+})
+
+test('reset clears a key or the whole store', () => {
+  const clock = { now: 0 }
+  const limiter = limiterWith({ limit: 1, windowMs: 60_000 }, clock)
+
+  limiter.recordFailure('a')
+  limiter.reset('a')
+  assert.equal(limiter.check('a').allowed, true)
+
+  limiter.recordFailure('b')
+  limiter.reset()
+  assert.equal(limiter.size, 0)
+})
+
+test('key growth is bounded by maxKeys', () => {
+  const clock = { now: 0 }
+  const limiter = limiterWith(
+    { limit: 5, windowMs: 60_000, maxKeys: 3 },
+    clock,
+  )
+
+  for (let index = 0; index < 20; index += 1) {
+    limiter.recordFailure(`attacker-${index}`)
+  }
+
+  assert.ok(limiter.size <= 3, `expected at most 3 keys, saw ${limiter.size}`)
+  // The most recent key is still tracked, oldest ones were evicted.
+  assert.equal(limiter.check('attacker-19').allowed, true)
+})
+
+test('expired keys are dropped before live keys are evicted', () => {
+  const clock = { now: 0 }
+  const limiter = limiterWith(
+    { limit: 5, windowMs: 1_000, maxKeys: 2 },
+    clock,
+  )
+
+  limiter.recordFailure('old-1')
+  limiter.recordFailure('old-2')
+
+  clock.now = 2_000
+  limiter.recordFailure('fresh')
+
+  assert.equal(limiter.size, 1)
+  assert.deepEqual(limiter.check('fresh'), { allowed: true, remaining: 4 })
+})
+
+test('spoofed forwarding headers are ignored', () => {
+  const spoofed = new Headers({
+    'x-forwarded-for': '203.0.113.7',
+    'x-real-ip': '203.0.113.9',
+  })
+  const rotated = new Headers({ 'x-forwarded-for': '198.51.100.1' })
+
+  assert.equal(clientAddressFromHeaders(spoofed), null)
+  assert.equal(clientAddressFromHeaders(rotated), null)
+})
+
+test("the platform's own client address header is used", () => {
+  const netlifyHeaders = new Headers({
+    'x-nf-client-connection-ip': '203.0.113.7',
+    'x-forwarded-for': '10.0.0.1',
+  })
+
+  assert.equal(clientAddressFromHeaders(netlifyHeaders), '203.0.113.7')
+  assert.equal(
+    clientAddressFromHeaders(
+      new Headers({ 'x-nf-client-connection-ip': '   ' }),
+    ),
+    null,
+  )
+})
+
+test('rotating a spoofed forwarding header cannot bypass the per-email limit', () => {
+  const clock = { now: 0 }
+  const limiter = limiterWith({ limit: 5, windowMs: 300_000 }, clock)
+  const email = 'staff@example.com'
+  const allowed: boolean[] = []
+
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    // Each request claims a different forwarding address, as an attacker would.
+    const rotated = new Headers({
+      'x-forwarded-for': `198.51.100.${attempt}`,
+    })
+    assert.equal(clientAddressFromHeaders(rotated), null)
+
+    const decision = limiter.check(email)
+    allowed.push(decision.allowed)
+    if (!decision.allowed) break
+    limiter.recordFailure(email)
+  }
+
+  assert.deepEqual(allowed, [true, true, true, true, true, false])
+})
+
+test('the email limit and the client limit stay independent', () => {
+  const clock = { now: 0 }
+  const perEmail = limiterWith({ limit: 5, windowMs: 60_000 }, clock)
+  const perClient = limiterWith({ limit: 20, windowMs: 60_000 }, clock)
+
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    perEmail.recordFailure('staff@example.com')
+    perClient.recordFailure('203.0.113.7')
+  }
+
+  // The email is spent; the client address has fifteen failures left.
+  assert.equal(perEmail.check('staff@example.com').allowed, false)
+  assert.deepEqual(perClient.check('203.0.113.7'), {
+    allowed: true,
+    remaining: 15,
+  })
+})
+
+function resetSharedLimiters() {
+  loginAttemptLimiter.reset()
+  loginClientLimiter.reset()
+}
+
+test('without a trusted address the per-email limit still applies', () => {
+  resetSharedLimiters()
+
+  const outcomes: boolean[] = []
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const decision = checkLoginLimits('staff@example.com', null)
+    outcomes.push(decision.allowed)
+    if (decision.allowed) recordLoginFailure('staff@example.com', null)
+  }
+
+  assert.deepEqual(outcomes, [true, true, true, true, true, false])
+  // No shared fallback bucket is created, so nobody else is throttled by these
+  // attempts.
+  assert.equal(loginClientLimiter.size, 0)
+  assert.equal(checkLoginLimits('other@example.com', null).allowed, true)
+
+  resetSharedLimiters()
+})
+
+test('an exhausted client bucket refuses a fresh email', () => {
+  resetSharedLimiters()
+
+  for (let attempt = 0; attempt < LOGIN_CLIENT_LIMIT.limit; attempt += 1) {
+    recordLoginFailure(`spray-${attempt}@example.com`, '203.0.113.7')
+  }
+
+  const blocked = checkLoginLimits('staff@example.com', '203.0.113.7')
+  assert.equal(blocked.allowed, false)
+  if (!blocked.allowed) assert.ok(blocked.retryAfterSeconds >= 1)
+
+  resetSharedLimiters()
+})
