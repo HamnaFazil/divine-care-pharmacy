@@ -3,8 +3,9 @@
 -- Database and Integration Lead: Thamilini
 --
 -- New Auth users must not get staff access automatically.
--- New profiles start as inactive. The service role or the
--- dashboard can activate authorized staff.
+-- New profiles start as inactive. Only the dashboard (postgres role)
+-- can activate authorized staff. The service role has no profiles
+-- privileges after the later grant hardening migration.
 -- Existing profiles are not changed by this migration.
 -- Appointment permissions are not changed.
 
