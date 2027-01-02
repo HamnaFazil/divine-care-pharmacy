@@ -21,6 +21,7 @@ export type Database = {
           customer_email: string | null
           customer_name: string
           customer_phone: string
+          confirmation_token_hash: string | null
           id: string
           notes: string | null
           reference: string
@@ -37,6 +38,7 @@ export type Database = {
           customer_email?: string | null
           customer_name: string
           customer_phone: string
+          confirmation_token_hash?: string | null
           id?: string
           notes?: string | null
           reference?: string
@@ -52,6 +54,7 @@ export type Database = {
           customer_email?: string | null
           customer_name?: string
           customer_phone?: string
+          confirmation_token_hash?: string | null
           id?: string
           notes?: string | null
           reference?: string
