@@ -1,24 +1,21 @@
-import type { Metadata } from 'next'
-
+import { EmptyState } from '@/components/shell/EmptyState'
+import { PageHeader } from '@/components/shell/PageHeader'
 import { requireUser } from '@/lib/auth'
 
 // Next.js 16 Cache Components: requireUser() reads cookies(), which cannot be
-// prerendered, so this route blocks on the server. Keep this line in the real
-// staff layout or page when this temporary page is replaced.
+// prerendered, so this page blocks on the server.
 export const instant = false
 
-export const metadata: Metadata = {
-  title: 'Staff | Divine Care Pharmacy',
-  robots: { index: false, follow: false },
-}
-
+/**
+ * Staff dashboard placeholder. The real dashboard is built in TH-3.
+ */
 export default async function StaffPage() {
-  const user = await requireUser('/staff')
+  await requireUser()
 
   return (
-    <main className="p-6">
-      <h1 className="text-brand-dark-green text-2xl font-semibold">Staff</h1>
-      <p className="mt-2">Signed in as {user.fullName}</p>
-    </main>
+    <>
+      <PageHeader title="Dashboard" />
+      <EmptyState message="Dashboard coming soon." />
+    </>
   )
 }
