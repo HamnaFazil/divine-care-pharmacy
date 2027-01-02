@@ -126,5 +126,7 @@ export async function createAppointmentAction(
     }
   }
 
-  redirect(`/book/done?ref=${encodeURIComponent(result.reference)}`)
+  redirect(
+    `/book/done?ref=${encodeURIComponent(result.reference)}&token=${encodeURIComponent(result.confirmationToken)}`,
+  )
 }
