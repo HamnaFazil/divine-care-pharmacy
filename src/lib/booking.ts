@@ -1,4 +1,6 @@
 import 'server-only'
+
+import { createHash, randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import {
   currentColomboDate,
@@ -6,66 +8,56 @@ import {
   isUuid,
   isValidDateString,
   latestBookableDate,
-} from './slots'
-import { pharmacy } from './pharmacy-info'
+  type DaySlot,
+} from './slots.ts'
+import {
+  firstError,
+  nameSchema,
+  optionalEmail,
+  phoneSchema,
+} from './validation.ts'
+
+export { nameSchema, optionalEmail, phoneSchema } from './validation.ts'
 
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/
+
+// Shared validation checks the email format. Keep the existing length cap.
+const appointmentEmailSchema = optionalEmail.refine(
+  (value) => value === undefined || value.length <= 254,
+  'Email address is too long',
+)
 const REFERENCE_PATTERN = /^DC-\d{4,}$/
+const CONFIRMATION_TOKEN_BYTES = 32
+// 32 random bytes in base64url form are always 43 characters.
+const CONFIRMATION_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/
+// SHA-256 output as 64 lowercase hex characters.
+const CONFIRMATION_TOKEN_HASH_PATTERN = /^[0-9a-f]{64}$/
+export const CONFIRMATION_SELECT =
+  'reference, appointment_date, start_time, status, services(name)'
+const BOOKING_STATUSES: readonly BookingStatus[] = [
+  'pending',
+  'confirmed',
+  'completed',
+  'cancelled',
+]
 
 /**
- * Accepts Sri Lankan numbers as 077 325 4201, 0773254201, 077-325-4201,
- * +94 77 325 4201 or 94773254201. Returns E.164 form (+94773254201) or null.
+ * Creates a random confirmation token for one booking. The token goes only to
+ * the customer's confirmation link. The database stores only its hash.
  */
-export function normalizeSriLankanPhone(value: string): string | null {
-  const compact = value.trim().replace(/[\s\-().]/g, '')
-  let digits: string | null = null
-
-  if (/^0[1-9]\d{8}$/.test(compact)) digits = compact.slice(1)
-  else if (/^94[1-9]\d{8}$/.test(compact)) digits = compact.slice(2)
-  else if (/^\+94[1-9]\d{8}$/.test(compact)) digits = compact.slice(3)
-
-  return digits ? `+94${digits}` : null
+export function generateConfirmationToken(): string {
+  return randomBytes(CONFIRMATION_TOKEN_BYTES).toString('base64url')
 }
 
-// Pending Hamna's shared src/lib/validation.ts. Each schema below is
-// exported so it can be replaced by an import when that file is merged.
-export const nameSchema = z
-  .string()
-  .trim()
-  .min(2, 'Enter the full name')
-  .max(80, 'Name must be 80 characters or less')
-  .refine(
-    (value) => /^[\p{L}\p{M} .'-]+$/u.test(value),
-    'Name can only include letters, spaces, hyphens and apostrophes',
-  )
-  .refine(
-    (value) => (value.match(/[\p{L}\p{M}]/gu) ?? []).length >= 2,
-    'Enter at least two letters',
-  )
+/** SHA-256 hash of a confirmation token, as lowercase hex. */
+export function hashConfirmationToken(token: string): string {
+  return createHash('sha256').update(token, 'utf8').digest('hex')
+}
 
-export const phoneSchema = z
-  .string()
-  .trim()
-  .min(1, 'Phone number is required')
-  .max(20, 'Phone number is too long')
-  .refine(
-    (value) => normalizeSriLankanPhone(value) !== null,
-    'Enter a valid Sri Lankan phone number',
-  )
-  .transform((value) => normalizeSriLankanPhone(value) as string)
-
-const emailSchema = z.email('Enter a valid email address')
-
-export const optionalEmail = z
-  .string()
-  .trim()
-  .max(254, 'Email address is too long')
-  .optional()
-  .refine(
-    (value) => !value || emailSchema.safeParse(value).success,
-    'Enter a valid email address',
-  )
-  .transform((value) => (value ? value : undefined))
+/** True only for a 64-character lowercase hexadecimal SHA-256 hash. */
+export function isValidConfirmationTokenHash(value: unknown): value is string {
+  return typeof value === 'string' && CONFIRMATION_TOKEN_HASH_PATTERN.test(value)
+}
 
 export const appointmentInputSchema = z
   .object({
@@ -95,7 +87,7 @@ export const appointmentInputSchema = z
       .regex(TIME_PATTERN, 'Choose a valid time'),
     name: nameSchema,
     phone: phoneSchema,
-    email: optionalEmail,
+    email: appointmentEmailSchema,
     notes: z
       .string()
       .trim()
@@ -114,8 +106,17 @@ export const appointmentInputSchema = z
 export type AppointmentInput = z.input<typeof appointmentInputSchema>
 export type AppointmentPayload = z.output<typeof appointmentInputSchema>
 
-export type CreateAppointmentResult =
+export type InsertAppointmentResult =
   | { ok: true; reference: string }
+  | {
+      ok: false
+      error: string
+      fieldErrors?: Record<string, string[]>
+      slotUnavailable?: boolean
+    }
+
+export type CreateAppointmentResult =
+  | { ok: true; reference: string; confirmationToken: string }
   | {
       ok: false
       error: string
@@ -133,7 +134,7 @@ export type BookingConfirmation = {
   status: BookingStatus
 }
 
-type NewAppointmentRow = {
+export type NewAppointmentRow = {
   service_id: string
   appointment_date: string
   start_time: string
@@ -142,6 +143,52 @@ type NewAppointmentRow = {
   customer_email: string | null
   notes: string | null
   status: 'pending'
+  // SHA-256 hash of the confirmation token. The raw token is never stored.
+  confirmation_token_hash: string
+}
+
+/**
+ * The small part of the Supabase insert builder that booking uses. Keeping it
+ * structural lets unit tests pass a plain fake object without a database,
+ * environment variables or the Next.js runtime.
+ */
+export type BookingClient = {
+  from: (table: 'appointments') => {
+    insert: (row: NewAppointmentRow) => {
+      select: (columns: 'reference') => {
+        single: () => PromiseLike<{ data: unknown; error: unknown }>
+      }
+    }
+  }
+}
+
+/**
+ * The small part of the Supabase query builder that confirmation lookup uses.
+ * The lookup always filters on both the reference and the token hash.
+ */
+export type ConfirmationClient = {
+  from: (table: 'appointments') => {
+    select: (columns: string) => {
+      eq: (
+        column: 'reference' | 'confirmation_token_hash',
+        value: string,
+      ) => {
+        eq: (
+          column: 'reference' | 'confirmation_token_hash',
+          value: string,
+        ) => {
+          maybeSingle: () => PromiseLike<{ data: unknown; error: unknown }>
+        }
+      }
+    }
+  }
+}
+
+type ErrorWithCode = { code?: unknown }
+
+function errorCode(error: unknown): string {
+  const code = (error as ErrorWithCode | null)?.code
+  return typeof code === 'string' ? code : 'unknown'
 }
 
 function toFieldErrors(error: z.ZodError): Record<string, string[]> {
@@ -156,58 +203,86 @@ function toFieldErrors(error: z.ZodError): Record<string, string[]> {
   return fieldErrors
 }
 
-// DATABASE INTEGRATION PENDING
-// Requires HA-1a (admin Supabase client) and TH-1a (appointments table).
-// When the dependencies are merged, replace the body of insertAppointment with:
-//
-// const supabase = createAdminClient()
-// const { data, error } = await supabase
-//   .from('appointments')
-//   .insert(row)
-//   .select('reference')
-//   .single()
-// if (error) {
-//   if (error.code === '23505') {
-//     return {
-//       ok: false,
-//       error: 'That time was just booked. Please choose another.',
-//       slotUnavailable: true,
-//     }
-//   }
-//   console.error('createAppointment insert failed', error.code ?? 'unknown')
-//   return {
-//     ok: false,
-//     error: 'Could not save your appointment. Please try again.',
-//   }
-// }
-// return { ok: true, reference: data.reference }
-async function insertAppointment(
+/**
+ * Inserts one pending appointment through the given client and returns only
+ * the generated reference. PostgreSQL error 23505 means the unique index on
+ * (service_id, appointment_date, start_time) rejected a duplicate booking.
+ * No raw database error text is returned to the caller.
+ */
+export async function insertAppointment(
+  client: BookingClient,
   row: NewAppointmentRow,
-): Promise<CreateAppointmentResult> {
-  void row
-  return {
-    ok: false,
-    error: `Online booking is not available right now. Please call ${pharmacy.phoneDisplay} to book.`,
+): Promise<InsertAppointmentResult> {
+  // Check the token hash before any database call. The database CHECK
+  // constraint is a second guard. Never log or return the hash value.
+  if (
+    typeof row !== 'object' ||
+    row === null ||
+    !isValidConfirmationTokenHash(row.confirmation_token_hash)
+  ) {
+    console.error('insertAppointment: invalid confirmation token hash')
+    return {
+      ok: false,
+      error: 'Could not save your appointment. Please try again.',
+    }
+  }
+
+  try {
+    const { data, error } = await client
+      .from('appointments')
+      .insert(row)
+      .select('reference')
+      .single()
+
+    if (error) {
+      if (errorCode(error) === '23505') {
+        return {
+          ok: false,
+          error: 'That time was just booked. Please choose another.',
+          slotUnavailable: true,
+        }
+      }
+
+      console.error(
+        'insertAppointment: could not save appointment',
+        errorCode(error),
+      )
+      return {
+        ok: false,
+        error: 'Could not save your appointment. Please try again.',
+      }
+    }
+
+    const reference = (data as { reference?: unknown } | null)?.reference
+    if (typeof reference !== 'string' || !REFERENCE_PATTERN.test(reference)) {
+      console.error('insertAppointment: missing booking reference')
+      return {
+        ok: false,
+        error: 'Could not save your appointment. Please try again.',
+      }
+    }
+
+    return { ok: true, reference }
+  } catch (error) {
+    console.error(
+      'insertAppointment: could not save appointment',
+      errorCode(error),
+    )
+    return {
+      ok: false,
+      error: 'Could not save your appointment. Please try again.',
+    }
   }
 }
 
-export type ValidateAppointmentResult =
-  | { ok: true; data: AppointmentPayload }
-  | { ok: false; fieldErrors: Record<string, string[]> }
-
-/** Runs the shared Zod schema without saving anything. */
-export function validateAppointmentInput(
-  input: unknown,
-): ValidateAppointmentResult {
-  const parsed = appointmentInputSchema.safeParse(input)
-  if (!parsed.success) {
-    return { ok: false, fieldErrors: toFieldErrors(parsed.error) }
-  }
-  return { ok: true, data: parsed.data }
+export type BookingDeps = {
+  getSlots?: (serviceId: string, date: string) => Promise<DaySlot[]>
+  insert?: (row: NewAppointmentRow) => Promise<InsertAppointmentResult>
 }
 
 export async function createAppointment(
   input: unknown,
+  deps: BookingDeps = {},
 ): Promise<CreateAppointmentResult> {
   // Reject a filled honeypot before anything else, with a generic message.
   if (typeof input === 'object' && input !== null && 'website' in input) {
@@ -220,21 +295,22 @@ export async function createAppointment(
     }
   }
 
-  const validated = validateAppointmentInput(input)
-  if (!validated.ok) {
+  const parsed = appointmentInputSchema.safeParse(input)
+  if (!parsed.success) {
     return {
       ok: false,
-      error: 'Please check the form and try again.',
-      fieldErrors: validated.fieldErrors,
+      error: firstError(parsed.error),
+      fieldErrors: toFieldErrors(parsed.error),
     }
   }
 
-  const data = validated.data
+  const data = parsed.data
 
   try {
-    // getDaySlots checks that the service exists and is active, applies the
+    // getSlots checks that the service exists and is active, applies the
     // opening hours, and marks booked times unavailable.
-    const slots = await getDaySlots(data.serviceId, data.date)
+    const getSlots = deps.getSlots ?? getDaySlots
+    const slots = await getSlots(data.serviceId, data.date)
     if (slots.length === 0) {
       return {
         ok: false,
@@ -252,23 +328,52 @@ export async function createAppointment(
       }
     }
 
-    const result = await insertAppointment({
+    const confirmationToken = generateConfirmationToken()
+    const confirmationTokenHash = hashConfirmationToken(confirmationToken)
+
+    // Validate the hash before any database insertion. Stop safely on failure.
+    if (!isValidConfirmationTokenHash(confirmationTokenHash)) {
+      console.error('createAppointment: invalid confirmation token hash')
+      return {
+        ok: false,
+        error: 'Could not save your appointment. Please try again.',
+      }
+    }
+
+    const row: NewAppointmentRow = {
       service_id: data.serviceId,
       appointment_date: data.date,
       start_time: data.time,
       customer_name: data.name,
       customer_phone: data.phone,
-      customer_email: data.email ?? null,
+      customer_email: data.email ? data.email : null,
       notes: data.notes ?? null,
       status: 'pending',
-    })
+      confirmation_token_hash: confirmationTokenHash,
+    }
 
+    const insert =
+      deps.insert ??
+      (async (newRow: NewAppointmentRow) => {
+        // Loaded inside the function so unit tests can import this module
+        // without the Next.js server runtime or a service-role key.
+        const { createAdminClient } = await import('@/lib/supabase/admin')
+        const client = createAdminClient()
+        return insertAppointment(client as unknown as BookingClient, newRow)
+      })
+
+    const result = await insert(row)
     if (!result.ok) return result
-    return { ok: true, reference: result.reference }
+    // The raw token is returned only to this trusted server-side flow.
+    return {
+      ok: true,
+      reference: result.reference,
+      confirmationToken,
+    }
   } catch (error) {
     console.error(
-      'createAppointment failed',
-      error instanceof Error ? error.message : 'unknown error',
+      'createAppointment: could not save appointment',
+      errorCode(error),
     )
     return {
       ok: false,
@@ -277,34 +382,98 @@ export async function createAppointment(
   }
 }
 
+function isBookingStatus(value: unknown): value is BookingStatus {
+  return (
+    typeof value === 'string' &&
+    BOOKING_STATUSES.includes(value as BookingStatus)
+  )
+}
+
 /**
- * Loads only the safe fields for the confirmation page.
- * Never returns the customer's name, phone, email or notes.
+ * Looks up one booking by reference AND token hash. The token is checked
+ * before any database call. It never queries by reference alone.
+ *
+ * Returns only the safe confirmation fields. It never returns the customer's
+ * name, phone, email, notes or the token hash. A database error throws a
+ * controlled, generic error without raw database details.
+ */
+export async function queryBookingConfirmation(
+  client: ConfirmationClient,
+  reference: string,
+  token: string,
+): Promise<BookingConfirmation | null> {
+  if (typeof reference !== 'string' || typeof token !== 'string') return null
+
+  const cleanReference = reference.trim().toUpperCase()
+  if (!REFERENCE_PATTERN.test(cleanReference)) return null
+  if (!CONFIRMATION_TOKEN_PATTERN.test(token)) return null
+
+  const tokenHash = hashConfirmationToken(token)
+
+  const { data, error } = await client
+    .from('appointments')
+    .select(CONFIRMATION_SELECT)
+    .eq('reference', cleanReference)
+    .eq('confirmation_token_hash', tokenHash)
+    .maybeSingle()
+
+  if (error) {
+    console.error(
+      'queryBookingConfirmation: could not load appointment',
+      errorCode(error),
+    )
+    throw new Error('Could not load appointment')
+  }
+
+  if (!data || typeof data !== 'object') return null
+  const row = data as Record<string, unknown>
+  const service = row.services as { name?: unknown } | null | undefined
+
+  if (
+    typeof row.reference !== 'string' ||
+    row.reference.toUpperCase() !== cleanReference ||
+    typeof row.appointment_date !== 'string' ||
+    typeof row.start_time !== 'string' ||
+    !isBookingStatus(row.status)
+  ) {
+    return null
+  }
+
+  return {
+    reference: row.reference,
+    serviceName:
+      typeof service?.name === 'string' && service.name.length > 0
+        ? service.name
+        : 'Appointment',
+    date: row.appointment_date,
+    time: row.start_time.slice(0, 5),
+    status: row.status,
+  }
+}
+
+/**
+ * Loads only the safe fields for the confirmation page. Both a reference and
+ * the matching confirmation token are required. The reference on its own
+ * always returns null.
  */
 export async function getBookingConfirmation(
   reference: string,
+  token: string,
 ): Promise<BookingConfirmation | null> {
+  if (typeof reference !== 'string' || typeof token !== 'string') return null
+
   const cleanReference = reference.trim().toUpperCase()
   if (!REFERENCE_PATTERN.test(cleanReference)) return null
+  if (!CONFIRMATION_TOKEN_PATTERN.test(token)) return null
 
-  // DATABASE INTEGRATION PENDING
-  // Requires HA-1a (admin Supabase client) and TH-1a (appointments table).
-  // When the dependencies are merged, replace this return with:
-  //
-  // const supabase = createAdminClient()
-  // const { data, error } = await supabase
-  //   .from('appointments')
-  //   .select('reference, appointment_date, start_time, status, services(name)')
-  //   .eq('reference', cleanReference)
-  //   .maybeSingle()
-  // if (error) throw new Error('Could not load appointment')
-  // if (!data) return null
-  // return {
-  //   reference: data.reference,
-  //   serviceName: data.services?.name ?? 'Appointment',
-  //   date: data.appointment_date,
-  //   time: data.start_time.slice(0, 5),
-  //   status: data.status as BookingStatus,
-  // }
-  return null
+  // Loaded inside the function so unit tests can import this module without
+  // the Next.js server runtime or a service-role key.
+  const { createAdminClient } = await import('@/lib/supabase/admin')
+  const supabase = createAdminClient()
+
+  return queryBookingConfirmation(
+    supabase as unknown as ConfirmationClient,
+    cleanReference,
+    token,
+  )
 }

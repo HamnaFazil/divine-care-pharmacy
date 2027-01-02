@@ -1,3 +1,5 @@
+import 'server-only'
+
 export type DaySlot = {
   time: string
   available: boolean
@@ -111,7 +113,12 @@ export function buildDaySlots(
   const close = isSunday ? service.sun_close : service.mon_sat_close
   if (!open || !close) return []
 
-  const slots = generateSlots(open, close, service.duration_minutes)
+  // Postgres time values arrive from Supabase as "09:00:00".
+  const slots = generateSlots(
+    open.slice(0, 5),
+    close.slice(0, 5),
+    service.duration_minutes,
+  )
   if (slots.length === 0) return []
 
   // Postgres time values can arrive as "09:00:00". Compare as "09:00".
@@ -125,10 +132,136 @@ export function buildDaySlots(
   })
 }
 
+export const SERVICE_SLOTS_SELECT =
+  'duration_minutes, mon_sat_open, mon_sat_close, sun_open, sun_close'
+export const BOOKED_TIMES_SELECT = 'start_time'
+export const BLOCKING_STATUSES = ['pending', 'confirmed'] as const
+
+/**
+ * The small part of the Supabase query builder that slot lookup uses. Keeping
+ * it structural lets unit tests pass a plain fake object without a database,
+ * environment variables or the Next.js runtime.
+ */
+export type SlotsClient = {
+  from: (table: 'services') => {
+    select: (columns: string) => {
+      eq: (
+        column: 'id' | 'is_active',
+        value: string | boolean,
+      ) => {
+        eq: (
+          column: 'id' | 'is_active',
+          value: string | boolean,
+        ) => {
+          maybeSingle: () => PromiseLike<{ data: unknown; error: unknown }>
+        }
+      }
+    }
+  }
+} & {
+  from: (table: 'appointments') => {
+    select: (columns: string) => {
+      eq: (
+        column: 'service_id' | 'appointment_date',
+        value: string,
+      ) => {
+        eq: (
+          column: 'service_id' | 'appointment_date',
+          value: string,
+        ) => {
+          in: (
+            column: 'status',
+            values: readonly string[],
+          ) => PromiseLike<{ data: unknown; error: unknown }>
+        }
+      }
+    }
+  }
+}
+
+type ErrorWithCode = { code?: unknown }
+
+function errorCode(error: unknown): string {
+  const code = (error as ErrorWithCode | null)?.code
+  return typeof code === 'string' ? code : 'unknown'
+}
+
+function isSlotService(value: unknown): value is SlotService {
+  if (typeof value !== 'object' || value === null) return false
+  const service = value as Record<string, unknown>
+  return (
+    typeof service.duration_minutes === 'number' &&
+    (service.mon_sat_open === null ||
+      typeof service.mon_sat_open === 'string') &&
+    (service.mon_sat_close === null ||
+      typeof service.mon_sat_close === 'string') &&
+    (service.sun_open === null || typeof service.sun_open === 'string') &&
+    (service.sun_close === null || typeof service.sun_close === 'string')
+  )
+}
+
+/**
+ * Reads the active service and its booked times through the given client, then
+ * builds the public slot list. Only the booking-time value is read from
+ * appointments, and only `{ time, available }` values are returned.
+ *
+ * A database error throws a controlled, generic error. It never turns into an
+ * empty list, because that would look like "no free times".
+ */
+export async function queryDaySlots(
+  client: SlotsClient,
+  serviceId: string,
+  date: string,
+  now: Date = new Date(),
+): Promise<DaySlot[]> {
+  const { data: service, error: serviceError } = await client
+    .from('services')
+    .select(SERVICE_SLOTS_SELECT)
+    .eq('id', serviceId)
+    .eq('is_active', true)
+    .maybeSingle()
+
+  if (serviceError) {
+    console.error(
+      'queryDaySlots: could not load service',
+      errorCode(serviceError),
+    )
+    throw new Error('Could not load service')
+  }
+
+  if (!isSlotService(service)) return []
+
+  const { data: booked, error: bookedError } = await client
+    .from('appointments')
+    .select(BOOKED_TIMES_SELECT)
+    .eq('service_id', serviceId)
+    .eq('appointment_date', date)
+    .in('status', BLOCKING_STATUSES)
+
+  if (bookedError) {
+    console.error(
+      'queryDaySlots: could not load booked times',
+      errorCode(bookedError),
+    )
+    throw new Error('Could not load booked times')
+  }
+
+  const bookedTimes: string[] = []
+  if (Array.isArray(booked)) {
+    for (const row of booked) {
+      const value = (row as { start_time?: unknown } | null)?.start_time
+      if (typeof value === 'string') bookedTimes.push(value)
+    }
+  }
+
+  return buildDaySlots(service, date, bookedTimes, now)
+}
+
 /**
  * Returns the slots for one service on one date, with booked times marked
- * unavailable. Returns [] for an invalid service id, an invalid date, or a
- * date outside the booking window.
+ * unavailable. Returns [] for an invalid service id, an invalid date, a date
+ * outside the booking window, or a service that is missing or inactive.
+ * Throws when a database query fails.
  */
 export async function getDaySlots(
   serviceId: string,
@@ -137,33 +270,10 @@ export async function getDaySlots(
   if (!isUuid(serviceId) || !isValidDateString(date)) return []
   if (!isBookableDate(date)) return []
 
-  // DATABASE INTEGRATION PENDING
-  // Requires HA-1a (admin Supabase client) and TH-1a (services and
-  // appointments tables). It fails closed (returns []) until then.
-  // When the dependencies are merged, replace this return with:
-  //
-  // const supabase = createAdminClient()
-  // const { data: service, error: serviceError } = await supabase
-  //   .from('services')
-  //   .select('duration_minutes, mon_sat_open, mon_sat_close, sun_open, sun_close')
-  //   .eq('id', serviceId)
-  //   .eq('is_active', true)
-  //   .maybeSingle()
-  // if (serviceError) throw new Error('Could not load service')
-  // if (!service) return []
-  //
-  // const { data: booked, error: bookedError } = await supabase
-  //   .from('appointments')
-  //   .select('start_time')
-  //   .eq('service_id', serviceId)
-  //   .eq('appointment_date', date)
-  //   .in('status', ['pending', 'confirmed'])
-  // if (bookedError) throw new Error('Could not load booked times')
-  //
-  // return buildDaySlots(
-  //   service,
-  //   date,
-  //   (booked ?? []).map((row) => row.start_time),
-  // )
-  return []
+  // Loaded inside the function so unit tests can import this module without
+  // the Next.js server runtime.
+  const { createAdminClient } = await import('@/lib/supabase/admin')
+  const supabase = createAdminClient()
+
+  return queryDaySlots(supabase as unknown as SlotsClient, serviceId, date)
 }
