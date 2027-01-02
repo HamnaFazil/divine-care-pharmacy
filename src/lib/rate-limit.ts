@@ -1,3 +1,5 @@
+import { isIP } from 'node:net'
+
 export type RateLimitOptions = {
   /** Maximum number of failed attempts allowed inside the window. */
   limit: number
@@ -185,23 +187,49 @@ export function resetLoginLimits(
 }
 
 /**
+ * Headers that Vercel sets itself for the client address, in the order they
+ * are read.
+ *
+ * Vercel documents `x-vercel-forwarded-for`, `x-real-ip` and `x-forwarded-for`
+ * as the client's public IP address, and states that it overwrites
+ * `x-forwarded-for` to prevent IP spoofing. `x-vercel-forwarded-for` is tried
+ * first because it keeps Vercel's own value even if a proxy is placed on top
+ * of Vercel. See docs/deployment.md.
+ *
+ * This list is only trustworthy while the site runs on Vercel. A client can
+ * set any of these headers on a host that does not overwrite them, which is
+ * why the value is also checked to be one valid IP address. If the site moves
+ * to another host, point this function at that host's own header.
+ */
+const VERCEL_CLIENT_ADDRESS_HEADERS = [
+  'x-vercel-forwarded-for',
+  'x-real-ip',
+  'x-forwarded-for',
+] as const
+
+/**
  * Trusted client address for the per-client limit, or null when the platform
- * does not say who the caller is.
+ * does not supply one.
  *
- * Netlify sets `x-nf-client-connection-ip` at its edge from the incoming
- * connection and strips inbound `x-nf-*` headers; its support position is that
- * this is the only address header it stands behind.
+ * Only a single, valid IPv4 or IPv6 address is accepted. A comma-separated
+ * list, an empty value or any other text is rejected and returns null: Vercel
+ * sets one address, so anything else did not come from the Vercel edge. When
+ * the first Vercel header is present but invalid, the function returns null
+ * instead of falling through to another header.
  *
- * `x-forwarded-for` and `x-real-ip` are deliberately ignored. Both are
- * client-controllable, and honouring them would give an attacker a fresh
- * bucket for every request just by changing a header.
- *
- * A missing header returns null and the caller skips the per-client limit. It
- * is not replaced with one shared key: the limit is checked before the password
- * is verified, so a shared bucket would let a single attacker refuse every
- * sign-in on the site.
+ * A missing or invalid address returns null and the caller skips the
+ * per-client limit; the per-email limit is still enforced. It is not replaced
+ * with one shared key: the limit is checked before the password is verified,
+ * so a shared bucket would let a single attacker refuse every sign-in on the
+ * site. On Vercel the header is set on every request, so the skip is a
+ * degraded-mode safeguard, not the normal path.
  */
 export function clientAddressFromHeaders(headers: Headers): string | null {
-  const platformAddress = headers.get('x-nf-client-connection-ip')?.trim()
-  return platformAddress || null
+  for (const name of VERCEL_CLIENT_ADDRESS_HEADERS) {
+    const value = headers.get(name)?.trim()
+    if (!value) continue
+    if (value.includes(',')) return null
+    return isIP(value) === 0 ? null : value
+  }
+  return null
 }

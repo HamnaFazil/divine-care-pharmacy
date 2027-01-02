@@ -4,15 +4,21 @@ These notes record what the application enforces in code, and which Supabase
 dashboard settings still have to be confirmed by someone with access to the
 project. They were not changed from this repository.
 
-Last updated: 21 November 2026, on `work/assigned-development`. Everything
-under "Enforced in the app" was confirmed with `npm run lint`,
-`npm run typecheck`, `npm test` and `npm run build` on that branch. The
-security headers were additionally observed on local `next dev` responses on
-21 November 2026 — over plain HTTP on loopback, not on the live HTTPS site.
-The Content Security Policy is Report-Only and blocks nothing; it has its own
-section below and is not part of what this section calls enforced. Nothing
-here has been exercised against a real Supabase project yet — see "Not yet
-verified".
+Last updated: 2 January 2027 (Vercel Hobby preparation on
+`feature/HA-3-deployment`). Everything under "Enforced in the app" was
+confirmed with `npm run lint`, `npm run typecheck`, `npm test` and
+`npm run build` on `feature/HA-3-deployment` on 2 January 2027, using dummy
+build-time environment values. The security headers were observed on local
+`next dev` responses on 21 November 2026 — over plain HTTP on loopback, not on
+the live HTTPS site. The Content Security Policy is
+Report-Only and blocks nothing; it has its own section below and is not part
+of what this section calls enforced. Nothing here has been exercised against a
+real Supabase project yet — see "Not yet verified".
+
+The intended host is **Vercel on the Hobby (free) plan**. The site is not
+deployed yet. Hobby is limited to personal, non-commercial use under Vercel's
+Terms of Service; supervisor confirmation is required before deployment. See
+`docs/deployment.md`.
 
 ## Enforced in the app
 
@@ -112,22 +118,32 @@ member who keeps signing in successfully never locks themselves out.
 - A successful sign-in resets both counters.
 - The blocked message states how long to wait, for example "Too many
   attempts. Please try again in 2 minutes."
-- The client address is read only from `x-nf-client-connection-ip`, the header
-  Netlify sets at its edge and strips from requests that try to supply their
-  own. `x-forwarded-for` and `x-real-ip` are ignored on purpose: both are
-  client-controllable, and trusting them would give an attacker a fresh bucket
-  for every request just by changing a header.
+- The client address is read from the headers the Vercel platform sets, in
+  this order: `x-vercel-forwarded-for`, then `x-real-ip`, then
+  `x-forwarded-for`. Vercel documents `x-forwarded-for` as the client's public
+  IP and states that it overwrites that header to prevent IP spoofing;
+  `x-real-ip` is documented as identical, and `x-vercel-forwarded-for` keeps
+  Vercel's own value even if another proxy sits in front of Vercel. The old
+  Netlify-only header `x-nf-client-connection-ip` is no longer read.
+- `clientAddressFromHeaders()` accepts only one valid IPv4 or IPv6 address.
+  An empty value, a comma-separated list or any other text returns `null`. If
+  the first present Vercel header is invalid, the function does not fall
+  through to another header.
+- This trust depends on the host. On a host that does not overwrite these
+  headers, a client could set them; that is why the value is validated and why
+  the function must be reviewed if the site moves off Vercel.
 - The per-email limit is enforced on every request. The per-client limit is
-  applied only when that trusted header is present. Without it (local
-  `next dev`, or a host that does not set it) the client limit is **skipped**,
-  never shared: the check runs before the password is verified, so one shared
-  bucket would let a single attacker refuse every sign-in on the site.
+  applied only when a valid address is present. Without one (local `next dev`,
+  or a missing or malformed header) the client limit is **skipped**, never
+  shared: the check runs before the password is verified, so one shared bucket
+  would let a single attacker refuse every sign-in on the site.
 - That trade is deliberate. A missing header weakens throttling of password
   spraying across many accounts, because only the per-account limit is left;
   a single account is still capped at five failures per five minutes, and
   Supabase's own sign-in limit still applies to both patterns. Production on
-  Netlify always sends the header, so the skip is a degraded-mode safeguard,
-  not the normal path.
+  Vercel sets the header on every request, so the skip is a degraded-mode
+  safeguard, not the normal path. The live behaviour on Vercel has not been
+  observed yet.
 - Tracked keys are capped at 5,000. Expired entries are dropped first, then the
   oldest keys, so a flood of distinct keys cannot grow the map without limit.
 
@@ -296,7 +312,7 @@ What this does not establish is listed below; none of it has been resolved.
 ## Automated tests
 
 `npm test` runs Node's built-in test runner against `tests/*.test.ts` with no
-extra dependency. As of this update it runs 54 tests, all passing:
+extra dependency. As of this update it runs 63 tests, all passing:
 
 - `tests/route-guard.test.ts` — the navigation rules: unauthenticated staff
   visits (including the query string carried in `next`), a signed-in visitor
@@ -311,32 +327,44 @@ extra dependency. As of this update it runs 54 tests, all passing:
   builds.
 - `tests/rate-limit.test.ts` — limiting, per-key isolation, window expiry,
   reset, the failure-only budget, the 5,000-key ceiling, the regression test
-  that rotating a spoofed `x-forwarded-for` value cannot bypass the per-email
-  limit, and the missing-address cases: the per-email limit still refuses the
-  sixth attempt, no shared bucket is created, and an exhausted client bucket
-  still refuses a fresh email when an address is present.
+  that a spoofed forwarding header cannot bypass the per-email limit, the
+  Vercel header order and precedence, missing-address handling, rejection of
+  invalid and list-valued addresses (including no fall-through from an invalid
+  first header), and the missing-address cases: the per-email limit still
+  refuses the sixth attempt, no shared bucket is created, and an exhausted
+  client bucket still refuses a fresh email when an address is present.
 - `tests/validation.test.ts` — email normalisation and rejection, empty
   password, over-long email and password, phone and name rules.
 - `tests/auth-errors.test.ts` — identical messages for unknown user and wrong
   password, rate-limit detection, failure classification, the neutral retry
   message, retry-after wording.
+- `tests/services.test.ts` — the public services query: active-only filter,
+  ordering, and an empty list when the query fails.
 
 ## Not yet verified
 
 These are blocked on work outside this branch. They must not be reported as
 passing:
 
-- No `profiles` table, trigger or RLS policy exists in this repository
-  (`supabase/` contains only `.gitkeep`). The TH-1a contract is in
-  `docs/pm/th-1a-contract.md`. Until it is applied, the login success path
-  logs a profile lookup failure and treats the account as unusable, so no
-  successful sign-in can be demonstrated.
+- The `profiles` table, trigger and RLS policies are merged into `develop` in
+  PR #4 (`c7f7dde`) and live in `supabase/migrations/`. They have not been
+  applied to a shared Supabase project, and no project is configured. The
+  TH-1a contract is in `docs/pm/th-1a-contract.md`. Until the migrations are
+  applied to a real project, the login success path logs a profile lookup
+  failure and treats the account as unusable, so no successful sign-in can be
+  demonstrated.
 - No successful or failed sign-in, session refresh or logout has been run
   against a real Supabase project. The auth flow is type-checked and its
   helpers are unit tested; it is not runtime tested.
 - The security headers, including the Report-Only CSP header, have been
   observed only on local `next dev` responses over loopback HTTP (21 November
   2026). They have not been observed on a live HTTPS response.
+- The Vercel client-IP headers have not been observed on a real Vercel
+  deployment. The extraction logic is unit tested only. The production
+  rate-limit check (six wrong passwords for one account, and a valid client
+  address reaching the per-client bucket) is still to be run on the live site.
+- The Vercel Hobby plan is not confirmed as permitted use by the supervisor
+  yet, and Hobby has no uptime guarantee.
 - The enforcing CSP has not been enabled, so no page has ever been loaded under
   an enforcing policy.
 - Row-level security has not been probed with the anon key.
@@ -361,7 +389,14 @@ are still to be confirmed in the dashboard:
 - Table editor: every table must show row-level security enabled. A request to
   `/rest/v1/appointments` with the anon key must return no customer rows.
 
-## Pre-launch checks still to run on the live site
+## Pre-launch checks still to run on the live site (Vercel)
+
+- Confirm HTTPS and the Vercel certificate, all seven headers on the live
+  response, no `X-Powered-By`, and no enforcing `Content-Security-Policy`.
+- Check browser console CSP Report-Only violations on every page type.
+- Confirm a real client address reaches the per-client login limit.
+- Confirm preview deployments are protected and do not hold the service-role
+  key unless a separate preview Supabase project exists.
 
 - Log out and open each `/staff` address.
 - Confirm all seven headers from `next.config.ts` — the six enforcement
