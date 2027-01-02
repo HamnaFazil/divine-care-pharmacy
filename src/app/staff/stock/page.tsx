@@ -1,7 +1,12 @@
 import Link from 'next/link'
 import { Suspense } from 'react'
 import { requireUser } from '@/lib/auth'
-import { getStockLevels, type StockStatus } from '@/lib/stock'
+import {
+  getStockLevels,
+  type StockRow,
+  type StockStatus,
+} from '@/lib/stock'
+import { StatusBadge } from '@/components/shell/StatusBadge'
 
 export const instant = false
 
@@ -21,33 +26,17 @@ const statuses: {
   { value: 'out_of_stock', label: 'Out of Stock' },
 ]
 
-const badgeClasses: Record<StockStatus, string> = {
-  in_stock: 'bg-green-100 text-green-800',
-  low_stock: 'bg-amber-100 text-amber-800',
-  out_of_stock: 'bg-red-100 text-red-800',
-}
-
 async function StockContent({ searchParams }: PageProps) {
   await requireUser('/staff/stock')
 
   const params = await searchParams
   const q = (params.q ?? '').trim()
+
   const status = statuses.some(
     (item) => item.value === params.status,
   )
     ? params.status
     : ''
-
-  const products = await getStockLevels()
-
-  const filtered = products.filter((product) => {
-    const matchesStatus = !status || product.status === status
-    const matchesSearch = product.name
-      .toLowerCase()
-      .includes(q.toLowerCase())
-
-    return matchesStatus && matchesSearch
-  })
 
   function statusUrl(nextStatus: string) {
     const query = new URLSearchParams()
@@ -56,12 +45,53 @@ async function StockContent({ searchParams }: PageProps) {
     if (q) query.set('q', q)
 
     const suffix = query.toString()
-    return suffix ? `/staff/stock?${suffix}` : '/staff/stock'
+
+    return suffix
+      ? `/staff/stock?${suffix}`
+      : '/staff/stock'
   }
+
+  let products: StockRow[]
+
+  try {
+    products = await getStockLevels()
+  } catch {
+    return (
+      <section className="space-y-3 p-4 md:p-6">
+        <h1 className="text-2xl font-semibold">
+          Stock
+        </h1>
+
+        <p role="alert" className="text-red-700">
+          Could not load stock. Please try again.
+        </p>
+
+        <Link
+          href={statusUrl(status ?? '')}
+          className="inline-block rounded border px-4 py-2"
+        >
+          Retry
+        </Link>
+      </section>
+    )
+  }
+
+  const filtered = products.filter((product) => {
+    const matchesStatus =
+      !status || product.status === status
+
+    const matchesSearch = product.name
+      .toLowerCase()
+      .includes(q.toLowerCase())
+
+    return matchesStatus && matchesSearch
+  })
 
   return (
     <section className="min-w-0 space-y-6 p-4 md:p-6">
-      <h1 className="text-2xl font-semibold">Stock</h1>
+      <h1 className="text-2xl font-semibold">
+        Stock
+      </h1>
 
       <div className="flex flex-wrap gap-3">
         <Link
@@ -75,14 +105,17 @@ async function StockContent({ searchParams }: PageProps) {
           <Link
             key={item.value}
             href={statusUrl(item.value)}
-            className={`rounded-full px-4 py-2 ${badgeClasses[item.value]} ${
-              status === item.value ? 'ring-2 ring-current' : ''
+            className={`rounded-full border px-4 py-2 ${
+              status === item.value
+                ? 'ring-2 ring-current'
+                : ''
             }`}
           >
             {item.label} (
             {
               products.filter(
-                (product) => product.status === item.value,
+                (product) =>
+                  product.status === item.value,
               ).length
             }
             )
@@ -96,10 +129,17 @@ async function StockContent({ searchParams }: PageProps) {
         className="flex flex-wrap gap-2"
       >
         {status && (
-          <input type="hidden" name="status" value={status} />
+          <input
+            type="hidden"
+            name="status"
+            value={status}
+          />
         )}
 
-        <label htmlFor="stock-search" className="sr-only">
+        <label
+          htmlFor="stock-search"
+          className="sr-only"
+        >
           Search products
         </label>
 
@@ -154,24 +194,28 @@ async function StockContent({ searchParams }: PageProps) {
                   key={product.productId}
                   className="border-b"
                 >
-                  <td className="p-3">{product.name}</td>
-                  <td className="p-3">{product.category}</td>
                   <td className="p-3">
-                    {product.currentStock} {product.unit}
+                    {product.name}
                   </td>
+
+                  <td className="p-3">
+                    {product.category}
+                  </td>
+
+                  <td className="p-3">
+                    {product.currentStock}{' '}
+                    {product.unit}
+                  </td>
+
                   <td className="p-3">
                     {product.reorderLevel}
                   </td>
+
                   <td className="p-3">
-                    <span
-                      className={`rounded-full px-3 py-1 ${badgeClasses[product.status]}`}
-                    >
-                      {
-                        statuses.find(
-                          (item) => item.value === product.status,
-                        )?.label
-                      }
-                    </span>
+                    <StatusBadge
+                      kind="stock"
+                      status={product.status}
+                    />
                   </td>
                 </tr>
               ))}
@@ -185,7 +229,13 @@ async function StockContent({ searchParams }: PageProps) {
 
 export default function StockPage(props: PageProps) {
   return (
-    <Suspense fallback={<p className="p-6">Loading stock...</p>}>
+    <Suspense
+      fallback={
+        <p className="p-6">
+          Loading stock...
+        </p>
+      }
+    >
       <StockContent {...props} />
     </Suspense>
   )
