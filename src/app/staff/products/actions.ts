@@ -3,9 +3,8 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { requireUser } from '@/lib/auth'
-import { productSchema } from '@/lib/products'
+import { productSchema, sameProductIdentity } from '@/lib/products'
 import { createClient } from '@/lib/supabase/server'
-import { sameProductIdentity } from '@/lib/products'
 
 type ActionResult = {
   ok: boolean
@@ -29,19 +28,12 @@ function toProductRow(data: ProductData) {
   }
 }
 
-function normalize(value: string | null | undefined) {
-  return (value ?? '').trim().toLowerCase()
-}
-
 async function hasDuplicate(
   supabase: Awaited<ReturnType<typeof createClient>>,
   name: string,
   brand: string | null | undefined,
   excludeId?: string,
 ) {
-  const normalizedName = normalize(name)
-  const normalizedBrand = normalize(brand)
-
   // Escape SQL pattern characters in product names.
   const pattern = name.trim().replace(/[\\%_]/g, '\\$&')
 
@@ -72,14 +64,16 @@ async function hasDuplicate(
     const rows = data ?? []
 
     const found = rows.some((row) =>
-  sameProductIdentity(row, { name, brand }),
-)
+      sameProductIdentity(row, { name, brand }),
+    )
+
     if (found) return true
     if (rows.length === 0) return false
 
     offset += rows.length
   }
 }
+
 const duplicateWarning =
   'An active product with this name and brand already exists.'
 
