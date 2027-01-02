@@ -93,3 +93,52 @@ export async function recordMovement(input: MovementInput) {
 
   return { ok: true as const }
 }
+export type RecentMovement = {
+  id: string
+  createdAt: string
+  productName: string
+  type: string
+  change: number
+  reason: string | null
+  staffName: string
+}
+
+export async function getRecentMovements(
+  limit = 20,
+): Promise<RecentMovement[]> {
+  const supabase = await createClient()
+
+  const { data, error } = await supabase
+    .from('stock_movements')
+    .select(
+      'id, created_at, movement_type, quantity_change, reason, products(name), profiles(full_name)',
+    )
+    .order('created_at', { ascending: false })
+    .limit(limit)
+
+  if (error) {
+    throw new Error('Could not load recent changes')
+  }
+
+  type MovementRow = {
+    id: string
+    created_at: string
+    movement_type: string
+    quantity_change: number
+    reason: string | null
+    products: { name: string } | null
+    profiles: { full_name: string } | null
+  }
+
+  const rows = (data ?? []) as unknown as MovementRow[]
+
+  return rows.map((row) => ({
+    id: row.id,
+    createdAt: row.created_at,
+    productName: row.products?.name ?? 'Unknown product',
+    type: row.movement_type,
+    change: row.quantity_change,
+    reason: row.reason,
+    staffName: row.profiles?.full_name ?? 'Unknown staff',
+  }))
+}

@@ -416,3 +416,17 @@ should open the public `/services` page every few minutes.
 
 What the plan includes for backups was not checked. Agree a manual export
 routine with Thamilini before handover.
+
+### Public booking rate limiting
+
+`src/app/(public)/book/actions.ts` limits public booking attempts by trusted
+client IP using `RateLimiter` from `src/lib/rate-limit.ts`.
+
+- Limit: 10 booking attempts per trusted IP per 10 minutes.
+- The limiter counts every allowed attempt, including attempts that later fail
+  validation, hit the honeypot, or cannot be saved.
+- A missing or invalid client address skips IP-based limiting. No shared
+  fallback bucket is used.
+- The limiter is in process memory. On Vercel serverless instances it is
+  best-effort: separate instances do not share memory and cold starts can reset
+  it. It does not guarantee a global rate limit.

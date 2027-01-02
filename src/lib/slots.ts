@@ -14,11 +14,9 @@ export type SlotService = {
 }
 
 // Asia/Colombo is UTC+05:30 all year (no daylight saving).
-const COLOMBO_OFFSET_MINUTES = 5 * 60 + 30
 // A slot must start at least this many minutes from now on the same day.
 const SLOT_LEAD_MINUTES = 30
 // Appointments can be booked from today up to this many days ahead.
-const BOOKING_WINDOW_DAYS = 30
 
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
@@ -60,27 +58,10 @@ export function isValidDateString(date: string): boolean {
   )
 }
 
-function colomboClock(now: Date = new Date()) {
-  const shifted = new Date(now.getTime() + COLOMBO_OFFSET_MINUTES * 60_000)
-  return {
-    date: `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, '0')}-${String(shifted.getUTCDate()).padStart(2, '0')}`,
-    minutes: shifted.getUTCHours() * 60 + shifted.getUTCMinutes(),
-  }
-}
+import { colomboClock, latestBookableDate } from './colombo-date.ts'
 
-/** Today's date in Asia/Colombo as YYYY-MM-DD. */
-export function currentColomboDate(now: Date = new Date()): string {
-  return colomboClock(now).date
-}
+export { currentColomboDate, latestBookableDate } from './colombo-date.ts'
 
-/** The last date a customer can book, 30 days from today in Asia/Colombo. */
-export function latestBookableDate(now: Date = new Date()): string {
-  const [year, month, day] = colomboClock(now).date.split('-').map(Number)
-  const target = new Date(Date.UTC(year, month - 1, day + BOOKING_WINDOW_DAYS))
-  return `${target.getUTCFullYear()}-${String(target.getUTCMonth() + 1).padStart(2, '0')}-${String(target.getUTCDate()).padStart(2, '0')}`
-}
-
-/** True when date is today or up to 30 days ahead in Asia/Colombo. */
 export function isBookableDate(date: string, now: Date = new Date()): boolean {
   if (!isValidDateString(date)) return false
   const today = colomboClock(now).date
