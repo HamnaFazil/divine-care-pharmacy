@@ -4,6 +4,7 @@ import { requireUser } from '@/lib/auth'
 import { getStockLevels, type StockStatus } from '@/lib/stock'
 import { StatusBadge } from '@/components/shell/StatusBadge'
 import RecentChanges from '@/components/stock/RecentChanges'
+import StockMovementDialog from '@/components/stock/StockMovementDialog'
 import {
   filterStockRows,
   loadStockScreen,
@@ -175,6 +176,7 @@ async function StockContent({ searchParams }: PageProps) {
                 <th className="p-3">Current stock</th>
                 <th className="p-3">Reorder level</th>
                 <th className="p-3">Status</th>
+                <th className="p-3">Actions</th>
               </tr>
             </thead>
 
@@ -204,6 +206,20 @@ async function StockContent({ searchParams }: PageProps) {
                     <StatusBadge
                       kind="stock"
                       status={product.status}
+                    />
+                  </td>
+
+                  <td className="space-y-2 p-3">
+                    <StockMovementDialog
+                      productId={product.productId}
+                      productName={product.name}
+                      initialType="stock_in"
+                    />
+
+                    <StockMovementDialog
+                      productId={product.productId}
+                      productName={product.name}
+                      initialType="stock_out"
                     />
                   </td>
                 </tr>
