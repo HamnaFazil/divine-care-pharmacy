@@ -4,6 +4,8 @@ import { createClient } from '@/lib/supabase/server'
 import { productSchema } from '@/lib/products'
 import ProductsClient from './ProductsClient'
 
+export const instant = false
+
 async function ProductsContent() {
   await requireUser('/staff/products')
 
@@ -18,8 +20,10 @@ async function ProductsContent() {
     return <p>Could not load products. Please try again.</p>
   }
 
-  const products = (data ?? []).map((row) => ({
-    ...productSchema.parse({
+  const products = []
+
+  for (const row of data ?? []) {
+    const result = productSchema.safeParse({
       name: row.name,
       genericName: row.generic_name ?? '',
       category: row.category,
@@ -29,10 +33,22 @@ async function ProductsContent() {
       costPrice: row.cost_price,
       reorderLevel: row.reorder_level,
       supplierName: row.supplier_name ?? '',
-    }),
-    id: row.id as string,
-    isActive: row.is_active as boolean,
-  }))
+    })
+
+    if (!result.success) {
+      return (
+        <p className="p-4 text-red-600">
+          A product has invalid details. Please contact your administrator.
+        </p>
+      )
+    }
+
+    products.push({
+      ...result.data,
+      id: row.id as string,
+      isActive: row.is_active as boolean,
+    })
+  }
 
   return <ProductsClient products={products} />
 }

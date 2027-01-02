@@ -83,30 +83,46 @@ export default function ProductsClient({
   }
 
   async function changeStatus(product: Product) {
-    const message = product.isActive
-      ? 'Deactivate this product? It will no longer appear in stock lists.'
-      : 'Reactivate this product?'
+  const message = product.isActive
+    ? 'Deactivate this product? It will no longer appear in stock lists.'
+    : 'Reactivate this product?'
 
-    if (!window.confirm(message)) return
+  if (!window.confirm(message)) return
 
-    setBusy(true)
-    try {
-      const result = await setProductActive(
-        product.id,
-        !product.isActive,
+  setBusy(true)
+
+  try {
+    let result = await setProductActive(
+      product.id,
+      !product.isActive,
+      false,
+    )
+
+    if (result.warning) {
+      const confirmed = window.confirm(
+        `${result.warning} Reactivate anyway?`,
       )
 
-      if (result.ok) {
-        toast.success('Product status updated')
-      } else {
-        toast.error(result.error || 'Could not update product.')
-      }
-    } catch {
-      toast.error('Could not update product.')
-    } finally {
-      setBusy(false)
+      if (!confirmed) return
+
+      result = await setProductActive(
+        product.id,
+        !product.isActive,
+        true,
+      )
     }
+
+    if (result.ok) {
+      toast.success('Product status updated')
+    } else {
+      toast.error(result.error || 'Could not update product.')
+    }
+  } catch {
+    toast.error('Could not update product.')
+  } finally {
+    setBusy(false)
   }
+}
 
   return (
     <main className="min-w-0 space-y-6 bg-[#F8F9FA] p-4 md:p-6">

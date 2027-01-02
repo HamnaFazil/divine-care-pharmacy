@@ -12,7 +12,9 @@ type ActionResult = {
   warning?: string
 }
 
-function toProductRow(data: z.infer<typeof productSchema>) {
+type ProductData = z.infer<typeof productSchema>
+
+function toProductRow(data: ProductData) {
   return {
     name: data.name,
     generic_name: data.genericName || null,
@@ -26,33 +28,49 @@ function toProductRow(data: z.infer<typeof productSchema>) {
   }
 }
 
+function normalize(value: string | null | undefined) {
+  return (value ?? '').trim().toLowerCase()
+}
+
 async function hasDuplicate(
+  supabase: Awaited<ReturnType<typeof createClient>>,
   name: string,
-  brand: string | undefined,
+  brand: string | null | undefined,
   excludeId?: string,
 ) {
-  const supabase = await createClient()
+  const pageSize = 500
+  let offset = 0
 
-  let query = supabase
-    .from('products')
-    .select('id')
-    .eq('is_active', true)
-    .eq('name', name)
+  while (true) {
+    const { data, error } = await supabase
+      .from('products')
+      .select('id, name, brand')
+      .eq('is_active', true)
+      .order('id')
+      .range(offset, offset + pageSize - 1)
 
-  query = brand
-    ? query.eq('brand', brand)
-    : query.is('brand', null)
+    if (error) {
+      throw new Error('Could not check duplicate products.')
+    }
 
-  if (excludeId) {
-    query = query.neq('id', excludeId)
+    const rows = data ?? []
+
+    const found = rows.some(
+      (row) =>
+        row.id !== excludeId &&
+        normalize(row.name) === normalize(name) &&
+        normalize(row.brand) === normalize(brand),
+    )
+
+    if (found) return true
+    if (rows.length === 0) return false
+
+    offset += rows.length
   }
-
-  const { data, error } = await query.limit(1)
-
-  if (error) throw new Error('Could not check duplicate products.')
-
-  return Boolean(data?.length)
 }
+
+const duplicateWarning =
+  'An active product with this name and brand already exists.'
 
 export async function createProduct(
   input: unknown,
@@ -67,17 +85,14 @@ export async function createProduct(
   }
 
   try {
+    const supabase = await createClient()
+
     if (
       !confirmDuplicate &&
-      (await hasDuplicate(result.data.name, result.data.brand))
+      (await hasDuplicate(supabase, result.data.name, result.data.brand))
     ) {
-      return {
-        ok: false,
-        warning: 'An active product with this name and brand already exists.',
-      }
+      return { ok: false, warning: duplicateWarning }
     }
-
-    const supabase = await createClient()
 
     const { error } = await supabase.from('products').insert({
       ...toProductRow(result.data),
@@ -113,17 +128,19 @@ export async function updateProduct(
   }
 
   try {
+    const supabase = await createClient()
+
     if (
       !confirmDuplicate &&
-      (await hasDuplicate(result.data.name, result.data.brand, id))
+      (await hasDuplicate(
+        supabase,
+        result.data.name,
+        result.data.brand,
+        id,
+      ))
     ) {
-      return {
-        ok: false,
-        warning: 'An active product with this name and brand already exists.',
-      }
+      return { ok: false, warning: duplicateWarning }
     }
-
-    const supabase = await createClient()
 
     const { data, error } = await supabase
       .from('products')
@@ -146,6 +163,7 @@ export async function updateProduct(
 export async function setProductActive(
   id: string,
   active: boolean,
+  confirmDuplicate = false,
 ): Promise<ActionResult> {
   await requireUser('/staff/products')
 
@@ -156,19 +174,47 @@ export async function setProductActive(
     return { ok: false, error: 'Invalid product details.' }
   }
 
-  const supabase = await createClient()
+  try {
+    const supabase = await createClient()
 
-  const { data, error } = await supabase
-    .from('products')
-    .update({ is_active: active })
-    .eq('id', id)
-    .select('id')
-    .maybeSingle()
+    if (active && !confirmDuplicate) {
+      const { data: product, error } = await supabase
+        .from('products')
+        .select('name, brand')
+        .eq('id', id)
+        .maybeSingle()
 
-  if (error || !data) {
-    return { ok: false, error: 'Could not change product status.' }
+      if (error || !product) {
+        return { ok: false, error: 'Could not load the product.' }
+      }
+
+      if (
+        await hasDuplicate(supabase, product.name, product.brand, id)
+      ) {
+        return { ok: false, warning: duplicateWarning }
+      }
+    }
+
+    const { data, error } = await supabase
+      .from('products')
+      .update({ is_active: active })
+      .eq('id', id)
+      .select('id')
+      .maybeSingle()
+
+    if (error || !data) {
+      return {
+        ok: false,
+        error: 'Could not change product status.',
+      }
+    }
+
+    revalidatePath('/staff/products')
+    return { ok: true }
+  } catch {
+    return {
+      ok: false,
+      error: 'Could not change product status.',
+    }
   }
-
-  revalidatePath('/staff/products')
-  return { ok: true }
 }
