@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils'
 export const metadata: Metadata = {
   title: 'Booking Confirmation | Divine Care Pharmacy',
   description: 'Your Divine Care Pharmacy appointment request.',
+  referrer: 'no-referrer',
 }
 
 const REFERENCE_PATTERN = /^DC-\d{4,}$/
@@ -37,7 +38,7 @@ const focusRing =
   'focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50'
 
 type DonePageProps = {
-  searchParams: Promise<{ ref?: string | string[] }>
+  searchParams: Promise<{ ref?: string | string[]; token?: string | string[] }>
 }
 
 function CallButton() {
@@ -184,6 +185,8 @@ async function ConfirmationContent({ searchParams }: DonePageProps) {
   const params = await searchParams
   const rawRef = Array.isArray(params.ref) ? params.ref[0] : params.ref
   const reference = typeof rawRef === 'string' ? rawRef.trim() : ''
+  const rawToken = Array.isArray(params.token) ? params.token[0] : params.token
+  const token = typeof rawToken === 'string' ? rawToken.trim() : ''
 
   if (!reference) {
     return (
@@ -207,7 +210,7 @@ async function ConfirmationContent({ searchParams }: DonePageProps) {
   let loadFailed = false
 
   try {
-    booking = await getBookingConfirmation(reference)
+    booking = await getBookingConfirmation(reference, token)
   } catch {
     loadFailed = true
   }

@@ -3,7 +3,7 @@
 import { CalendarDays, Clock } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
-import { currentColomboDate, latestBookableDate } from '@/lib/slots'
+import { currentColomboDate, latestBookableDate } from '@/lib/colombo-date'
 import type { Service } from '@/lib/services'
 import {
   formatDateDisplay,
