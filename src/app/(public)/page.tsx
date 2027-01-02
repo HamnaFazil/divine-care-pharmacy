@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import Image from 'next/image'
 import Link from 'next/link'
 import { Suspense } from 'react'
 import {
@@ -32,6 +33,24 @@ export default function Home() {
       <section className="bg-gradient-to-b from-brand-light-green to-background">
         <div className="mx-auto grid w-full max-w-6xl items-center gap-10 px-4 py-12 sm:px-6 sm:py-16 lg:grid-cols-2 lg:gap-14 lg:px-8 lg:py-20">
           <div className="space-y-6">
+            <div className="flex items-center gap-3">
+              <Image
+                src="/logo.png"
+                alt="Divine Care Pharmacy logo"
+                width={56}
+                height={56}
+                className="size-12 shrink-0 rounded-xl object-contain sm:size-14"
+                priority
+              />
+              <div className="flex flex-col leading-tight">
+                <span className="font-heading text-lg font-bold text-brand-dark-green sm:text-xl">
+                  {pharmacy.name}
+                </span>
+                <span className="font-tamil text-sm font-medium text-brand-green sm:text-base">
+                  {pharmacy.nameTamil}
+                </span>
+              </div>
+            </div>
             <h1 className="font-heading text-3xl leading-tight font-bold text-brand-dark-green sm:text-4xl lg:text-5xl">
               Care you can trust, close to home
             </h1>

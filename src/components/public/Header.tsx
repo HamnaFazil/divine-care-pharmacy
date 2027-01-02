@@ -1,8 +1,9 @@
 'use client'
 
+import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { MenuIcon, Phone, Plus } from 'lucide-react'
+import { MenuIcon, Phone } from 'lucide-react'
 import { Button, buttonVariants } from '@/components/ui/button'
 import {
   Sheet,
@@ -42,15 +43,21 @@ export function Header() {
             focusRing,
           )}
         >
-          {/* Logo placeholder until the real logo is added to public/ */}
-          <span
-            aria-hidden="true"
-            className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-green text-white"
-          >
-            <Plus className="size-5" strokeWidth={2.5} />
-          </span>
-          <span className="truncate font-heading text-sm leading-tight font-semibold text-brand-dark-green sm:text-lg">
-            {pharmacy.name}
+          <Image
+            src="/logo.png"
+            alt="Divine Care Pharmacy logo"
+            width={36}
+            height={36}
+            className="size-9 shrink-0 rounded-lg object-contain"
+            priority
+          />
+          <span className="flex min-w-0 flex-col leading-tight">
+            <span className="truncate font-heading text-sm font-semibold text-brand-dark-green sm:text-lg">
+              {pharmacy.name}
+            </span>
+            <span className="truncate font-tamil text-[11px] font-medium text-brand-green sm:text-xs">
+              {pharmacy.nameTamil}
+            </span>
           </span>
         </Link>
 
@@ -105,7 +112,10 @@ export function Header() {
             <SheetContent side="right" className="w-72">
               <SheetHeader>
                 <SheetTitle className="text-brand-dark-green">
-                  {pharmacy.name}
+                  <span className="block">{pharmacy.name}</span>
+                  <span className="block font-tamil text-sm font-medium text-brand-green">
+                    {pharmacy.nameTamil}
+                  </span>
                 </SheetTitle>
               </SheetHeader>
               <nav

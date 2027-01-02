@@ -1,5 +1,6 @@
 export const pharmacy = {
   name: 'Divine Care Pharmacy',
+  nameTamil: 'டிவைன் கேர் பார்மசி',
   phoneDisplay: '077 325 4201',
   phoneHref: 'tel:+94773254201',
   address: ['St. Theresa Street, Ward No. 8', 'Pesalai, Mannar, Sri Lanka'],
