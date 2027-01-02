@@ -2,15 +2,13 @@ import type { Metadata } from 'next'
 import { AlertCircle } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { LowStockClient } from '@/components/low-stock/low-stock-client'
-import { requireUser } from '@/lib/auth'
 import {
   fetchLowStockProducts,
   type LowStockQueryResult,
 } from '@/lib/low-stock.queries'
-import { createClient } from '@/lib/supabase/server'
 
-// Next.js 16 Cache Components: requireUser() reads cookies(), which cannot be
-// prerendered, so this route blocks on the server.
+// The staff layout and server Supabase client read request cookies, so this
+// route blocks on the server.
 export const instant = false
 
 export const metadata: Metadata = {
@@ -19,12 +17,10 @@ export const metadata: Metadata = {
 }
 
 export default async function LowStockPage() {
-  await requireUser('/staff/low-stock')
-  const supabase = await createClient()
-  const result: LowStockQueryResult = await fetchLowStockProducts(supabase)
+  const result: LowStockQueryResult = await fetchLowStockProducts()
 
   return (
-    <main className="mx-auto w-full max-w-6xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+    <div className="mx-auto w-full max-w-6xl space-y-6">
       <header className="space-y-1 print:hidden">
         <p className="text-primary text-sm font-medium">Staff Inventory</p>
         <h1 className="text-foreground text-2xl font-bold tracking-tight sm:text-3xl">
@@ -49,6 +45,6 @@ export default async function LowStockPage() {
           </CardContent>
         </Card>
       )}
-    </main>
+    </div>
   )
 }

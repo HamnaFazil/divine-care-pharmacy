@@ -14,17 +14,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import type { OrderLine } from '@/lib/order-list'
-
-export type LowStockProduct = {
-  productId: string
-  name: string
-  unit: string
-  currentStock: number
-  reorderLevel: number
-  supplierName: string | null
-  status: 'low_stock' | 'out_of_stock'
-  suggestedQuantity: number
-}
+import type { LowStockProduct } from '@/lib/low-stock'
 
 type LowStockTableProps = {
   products: LowStockProduct[]

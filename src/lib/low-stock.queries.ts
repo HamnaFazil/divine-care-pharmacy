@@ -1,11 +1,9 @@
 import 'server-only'
 
-import type { SupabaseClient } from '@supabase/supabase-js'
-import type { LowStockProduct } from '@/components/low-stock/low-stock-table'
+import { getStockLevels, type StockRow } from '@/lib/stock'
 import {
-  STOCK_LEVEL_COLUMNS,
   mapStockLevelsToLowStockProducts,
-  type StockLevelRow,
+  type LowStockProduct,
 } from '@/lib/low-stock'
 
 export type LowStockQueryResult =
@@ -17,36 +15,26 @@ const INVALID_DATA_ERROR_MESSAGE =
   'Some stock level records are invalid and could not be displayed.'
 
 /**
- * Loads active low-stock and out-of-stock products from `public.stock_levels`
- * using the caller's authenticated Supabase server client so existing RLS
- * policies (`is_active_staff()`) are enforced.
+ * Loads active low-stock and out-of-stock products through the shared
+ * authenticated server-side stock query and existing RLS policies.
  *
- * Requirements for callers (after merging `origin/develop`):
- * - Call `await requireUser('/staff/low-stock')` first.
- * - Pass `await createClient()` from `@/lib/supabase/server`.
- * - Never pass a service-role/admin client.
+ * The staff layout guards this route. Never replace `getStockLevels()` with a
+ * service-role/admin client.
  */
-export async function fetchLowStockProducts(
-  supabase: Pick<SupabaseClient, 'from'>,
-): Promise<LowStockQueryResult> {
-  const { data, error } = await supabase
-    .from('stock_levels')
-    .select(STOCK_LEVEL_COLUMNS)
-    .eq('is_active', true)
+export async function fetchLowStockProducts(): Promise<LowStockQueryResult> {
+  let rows: StockRow[]
 
-  if (error) {
-    console.error(
-      'fetchLowStockProducts: query failed',
-      error.code,
-      error.message,
-    )
+  try {
+    rows = await getStockLevels()
+  } catch (queryError) {
+    const message =
+      queryError instanceof Error ? queryError.message : 'Unknown query error'
+    console.error('fetchLowStockProducts: query failed', message)
     return { ok: false, error: LOAD_ERROR_MESSAGE }
   }
 
   try {
-    const products = mapStockLevelsToLowStockProducts(
-      (data ?? []) as StockLevelRow[],
-    )
+    const products = mapStockLevelsToLowStockProducts(rows)
     return { ok: true, products }
   } catch (validationError) {
     const message =

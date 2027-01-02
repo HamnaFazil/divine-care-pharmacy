@@ -23,9 +23,9 @@ import { LowStockAlert } from '@/components/low-stock/low-stock-alert'
 import {
   LowStockTable,
   resolveOrderQuantity,
-  type LowStockProduct,
 } from '@/components/low-stock/low-stock-table'
 import { OrderListView } from '@/components/low-stock/order-list-view'
+import type { LowStockProduct } from '@/lib/low-stock'
 import type { OrderLine } from '@/lib/order-list'
 
 type LowStockClientProps = {

@@ -1,37 +1,24 @@
-import type { LowStockProduct } from '@/components/low-stock/low-stock-table'
-import { getStockStatus } from './stock-status.ts'
+import type { StockRow } from './stock.ts'
+import {
+  getStockStatus,
+  type StockStatus as SharedStockStatus,
+} from './stock-status.ts'
 import { suggestQuantity } from './order-list.ts'
 
-/**
- * Confirmed column list for the migrated `public.stock_levels` view.
- * Reusable in a server-side query: `.from('stock_levels').select(STOCK_LEVEL_COLUMNS)`.
- */
-export const STOCK_LEVEL_COLUMNS =
-  'product_id, name, category, unit, reorder_level, supplier_name, is_active, current_stock' as const
+export type StockStatus = Exclude<SharedStockStatus, 'in_stock'>
 
-/**
- * Row shape returned by the migrated `public.stock_levels` database view.
- *
- * `supplier_name` is `string | null`; null or blank values normalize to `null`
- * (displayed and grouped as "No supplier set" in the UI).
- *
- * Note: PostgreSQL `bigint` / `integer` (`current_stock`) can arrive as either
- * a `number` or a numeric `string` depending on driver/serialization settings.
- */
-export type StockLevelRow = {
-  product_id: string
-  name: string
-  category: string
-  unit: string
-  reorder_level: number
-  supplier_name: string | null
-  is_active: boolean
-  current_stock: number | string
+export type LowStockProduct = Pick<
+  StockRow,
+  | 'productId'
+  | 'name'
+  | 'unit'
+  | 'currentStock'
+  | 'reorderLevel'
+  | 'supplierName'
+> & {
+  status: StockStatus
+  suggestedQuantity: number
 }
-
-export type StockStatus = LowStockProduct['status']
-
-const INTEGER_STRING_PATTERN = /^-?\d+$/
 
 function assertNonEmptyString(
   value: unknown,
@@ -51,39 +38,42 @@ function parseSafeInteger(
   value: unknown,
   fieldName: string,
   rowLabel: string,
-  { allowString = false, min }: { allowString?: boolean; min?: number } = {},
+  { min }: { min?: number } = {},
 ): number {
-  let parsed: number
-
-  if (typeof value === 'number') {
-    parsed = value
-  } else if (allowString && typeof value === 'string') {
-    const trimmed = value.trim()
-    if (!INTEGER_STRING_PATTERN.test(trimmed)) {
-      throw new Error(
-        `Invalid stock_levels row (${rowLabel}): "${fieldName}" must be a valid integer.`,
-      )
-    }
-    parsed = Number(trimmed)
-  } else {
+  if (typeof value !== 'number') {
     throw new Error(
       `Invalid stock_levels row (${rowLabel}): "${fieldName}" must be a finite integer.`,
     )
   }
 
-  if (!Number.isSafeInteger(parsed)) {
+  if (!Number.isSafeInteger(value)) {
     throw new Error(
       `Invalid stock_levels row (${rowLabel}): "${fieldName}" must be a safe integer.`,
     )
   }
 
-  if (min !== undefined && parsed < min) {
+  if (min !== undefined && value < min) {
     throw new Error(
       `Invalid stock_levels row (${rowLabel}): "${fieldName}" must be >= ${min}.`,
     )
   }
 
-  return parsed
+  return value
+}
+
+function assertStockStatus(
+  status: unknown,
+  rowLabel: string,
+): asserts status is SharedStockStatus {
+  if (
+    status !== 'in_stock' &&
+    status !== 'low_stock' &&
+    status !== 'out_of_stock'
+  ) {
+    throw new Error(
+      `Invalid stock_levels row (${rowLabel}): "status" must be a recognized stock status.`,
+    )
+  }
 }
 
 /**
@@ -136,24 +126,24 @@ export function deriveStockStatus(
  * Validates and maps a single `public.stock_levels` row into a
  * `LowStockProduct` for the SA-1 UI.
  *
- * Returns `null` when the product is inactive or above its reorder level.
+ * Returns `null` when the stock status is `in_stock`.
  * Throws a descriptive `Error` when the row fails validation so malformed
  * database data is never silently accepted.
  */
 export function mapStockLevelToLowStockProduct(
-  row: StockLevelRow,
+  row: StockRow,
 ): LowStockProduct | null {
   if (row === null || typeof row !== 'object') {
     throw new Error('Invalid stock_levels row: expected an object.')
   }
 
   const provisionalId =
-    typeof row.product_id === 'string' && row.product_id.trim() !== ''
-      ? row.product_id.trim()
+    typeof row.productId === 'string' && row.productId.trim() !== ''
+      ? row.productId.trim()
       : 'unknown'
 
   const productId = assertNonEmptyString(
-    row.product_id,
+    row.productId,
     'product_id',
     provisionalId,
   )
@@ -161,32 +151,22 @@ export function mapStockLevelToLowStockProduct(
   assertNonEmptyString(row.category, 'category', productId)
   const unit = assertNonEmptyString(row.unit, 'unit', productId)
 
-  if (typeof row.is_active !== 'boolean') {
-    throw new Error(
-      `Invalid stock_levels row (${productId}): "is_active" must be a boolean.`,
-    )
-  }
-
   const reorderLevel = parseSafeInteger(
-    row.reorder_level,
+    row.reorderLevel,
     'reorder_level',
     productId,
     { min: 0 },
   )
   const currentStock = parseSafeInteger(
-    row.current_stock,
+    row.currentStock,
     'current_stock',
     productId,
-    { allowString: true },
   )
-  const supplierName = normalizeSupplierName(row.supplier_name, productId)
+  const supplierName = normalizeSupplierName(row.supplierName, productId)
 
-  if (!row.is_active) {
-    return null
-  }
+  assertStockStatus(row.status, productId)
 
-  const status = deriveStockStatus(currentStock, reorderLevel)
-  if (status === null) {
+  if (row.status === 'in_stock') {
     return null
   }
 
@@ -197,7 +177,7 @@ export function mapStockLevelToLowStockProduct(
     currentStock,
     reorderLevel,
     supplierName,
-    status,
+    status: row.status,
     suggestedQuantity: suggestQuantity(reorderLevel, currentStock),
   }
 }
@@ -210,7 +190,7 @@ export function mapStockLevelToLowStockProduct(
  * alphabetically by product name.
  */
 export function mapStockLevelsToLowStockProducts(
-  rows: readonly StockLevelRow[],
+  rows: readonly StockRow[],
 ): LowStockProduct[] {
   if (!Array.isArray(rows)) {
     throw new Error('Invalid stock_levels result: expected an array of rows.')
