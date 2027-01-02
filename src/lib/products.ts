@@ -48,3 +48,15 @@ export const productSchema = z.object({
 
   supplierName: z.string().trim().max(120).optional(),
 })
+export function sameProductIdentity(
+  first: { name: string; brand?: string | null },
+  second: { name: string; brand?: string | null },
+) {
+  const normalize = (value?: string | null) =>
+    (value ?? '').trim().toLowerCase()
+
+  return (
+    normalize(first.name) === normalize(second.name) &&
+    normalize(first.brand) === normalize(second.brand)
+  )
+}

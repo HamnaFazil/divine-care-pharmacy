@@ -37,12 +37,14 @@ tested. Those are checked separately and recorded with their actual result.
 | Item | State |
 | --- | --- |
 | Part A repository setup | Done. `develop` is the default branch, CI runs on pull requests. |
-| `develop` contents | Skeleton only: Next.js, packages, shadcn components, brand colours, folder map. |
-| `TH-1a` database migration | **Not in the repository.** `supabase/` holds only `.gitkeep`. |
-| Auth helpers (`HA-1a`) | Written and committed on a work branch. **Blocked** on `TH-1a` for testing. |
-| Login page (`HA-1b`) | Written and committed on a work branch. **Blocked** on a real account to test. |
-| Security headers and validation helpers (`HA-2`) | Written. Headers can be checked locally; the RLS probe is **blocked**. |
-| Deployment documentation (`HA-3`) | Written. **No deployment has happened.** |
+| `develop` contents | Next.js app with auth, security headers, public pages (SU-1), products (AT-1) and the TH-1a migrations. |
+| `TH-1a` database migration | **Merged** into `develop` in PR #4 (`c7f7dde`). Migrations are in `supabase/migrations/`; they are not applied to a shared Supabase project yet. |
+| Auth helpers (`HA-1a`) | **Merged** into `develop` in PR #5. Unit tested; not tested against a real Supabase project. |
+| Login page (`HA-1b`) | **Merged** into `develop` in PR #5. Needs a real staff account to test. |
+| Security headers and validation helpers (`HA-2`) | **Merged** into `develop` in PR #5. Local header checks passed; live and RLS checks are blocked. |
+| Public pages (`SU-1`) | **Merged** into `develop` in PR #6 (`0ef596f`). Services query reads Supabase; the `/book` route waits on SU-2b. |
+| Products (`AT-1`) | **Merged** into `develop` in PR #3 (`37f4549`). Follow-up tests are in open PR #9. |
+| Deployment documentation (`HA-3`) | Prepared on `feature/HA-3-deployment` for Vercel Hobby. **No deployment has happened.** |
 
 ## Next.js 16 Cache Components (read before adding a page)
 
