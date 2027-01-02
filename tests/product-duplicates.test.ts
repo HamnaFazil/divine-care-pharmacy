@@ -51,3 +51,12 @@ test('distinguishes different names', () => {
     false,
   )
 })
+test('treats an undefined brand like an empty brand', () => {
+  assert.equal(
+    sameProductIdentity(
+      { name: 'Test Tablet', brand: undefined },
+      { name: 'Test Tablet', brand: '' },
+    ),
+    true,
+  )
+})
