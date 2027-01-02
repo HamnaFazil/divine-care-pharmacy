@@ -1,3 +1,4 @@
+import { connection } from 'next/server'
 import { Suspense } from 'react'
 import { requireUser } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
@@ -13,6 +14,7 @@ type Product = z.infer<typeof productSchema> & {
 }
 
 async function ProductsContent() {
+  await connection()
   await requireUser('/staff/products')
 
   const supabase = await createClient()

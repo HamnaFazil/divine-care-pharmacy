@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { connection } from 'next/server'
 import type { ReactNode } from 'react'
 
 import { Sidebar } from '@/components/shell/Sidebar'
@@ -25,6 +26,7 @@ export default async function StaffLayout({
 }: {
   children: ReactNode
 }) {
+  await connection()
   const user = await requireUser()
 
   return (

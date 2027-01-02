@@ -1,3 +1,4 @@
+import { io } from 'next/cache'
 import { getServices } from '@/lib/services'
 import { pharmacy } from '@/lib/pharmacy-info'
 import { ServiceCard } from '@/components/public/ServiceCard'
@@ -18,6 +19,7 @@ export function ServicesGridSkeleton() {
 }
 
 export async function ServicesGrid() {
+  await io()
   const services = await getServices()
 
   if (services.length === 0) {

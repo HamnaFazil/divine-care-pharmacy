@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { connection } from 'next/server'
 import { Suspense } from 'react'
 
 import { DashboardSkeleton } from '@/components/dashboard/DashboardSkeleton'
@@ -26,6 +27,7 @@ export const metadata: Metadata = {
 const HEADER_DESCRIPTION = 'Today at a glance.'
 
 async function DashboardContent() {
+  await connection()
   const supabase = await createClient()
   const today = todayInColombo()
 
