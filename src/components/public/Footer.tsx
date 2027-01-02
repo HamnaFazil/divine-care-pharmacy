@@ -1,5 +1,6 @@
+import Image from 'next/image'
 import Link from 'next/link'
-import { Clock, MapPin, Phone, Plus } from 'lucide-react'
+import { Clock, MapPin, Phone } from 'lucide-react'
 import { pharmacy } from '@/lib/pharmacy-info'
 
 const focusRing =
@@ -11,21 +12,22 @@ export function Footer() {
       <div className="mx-auto grid w-full max-w-6xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-3 lg:px-8">
         <div className="space-y-4">
           <div className="flex items-center gap-2.5">
-            {/* Logo placeholder until the real logo is added to public/ */}
-            <span
-              aria-hidden="true"
-              className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-green text-white"
-            >
-              <Plus className="size-5" strokeWidth={2.5} />
-            </span>
-            <p className="font-heading text-lg font-semibold">
-              {pharmacy.name}
-            </p>
+            <Image
+              src="/logo.png"
+              alt="Divine Care Pharmacy logo"
+              width={32}
+              height={32}
+              className="size-8 shrink-0 rounded-lg object-contain"
+            />
+            <div className="flex flex-col leading-tight">
+              <p className="font-heading text-lg font-semibold">
+                {pharmacy.name}
+              </p>
+              <p className="font-tamil text-sm text-white/80">
+                {pharmacy.nameTamil}
+              </p>
+            </div>
           </div>
-          {/* Tamil wordmark placeholder until the real wordmark is added */}
-          <p className="w-fit rounded-md border border-dashed border-white/30 px-3 py-1.5 text-sm text-white/75">
-            Tamil wordmark placeholder
-          </p>
           <p className="max-w-xs text-sm leading-relaxed text-white/75">
             Medicines, health checks and doctor channeling for the Pesalai
             community.
