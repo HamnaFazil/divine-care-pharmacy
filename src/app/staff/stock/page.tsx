@@ -3,6 +3,7 @@ import { Suspense } from 'react'
 import { requireUser } from '@/lib/auth'
 import { getStockLevels, type StockStatus } from '@/lib/stock'
 import { StatusBadge } from '@/components/shell/StatusBadge'
+import RecentChanges from '@/components/stock/RecentChanges'
 import {
   filterStockRows,
   loadStockScreen,
@@ -211,6 +212,10 @@ async function StockContent({ searchParams }: PageProps) {
           </table>
         </div>
       )}
+
+      <Suspense fallback={<p>Loading recent changes...</p>}>
+        <RecentChanges />
+      </Suspense>
     </section>
   )
 }
