@@ -100,6 +100,7 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   async headers() {
     return [
+      { source: '/(.*)', headers: securityHeaders },
       {
         source: '/book/done',
         headers: [
@@ -107,7 +108,6 @@ const nextConfig: NextConfig = {
           { key: 'Referrer-Policy', value: 'no-referrer' },
         ],
       },
-      { source: '/(.*)', headers: securityHeaders },
     ]
   },
   turbopack: {
