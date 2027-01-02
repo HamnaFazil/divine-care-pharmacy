@@ -293,23 +293,21 @@
       }
 
       .qr-placeholder {
-        position: relative;
         width: 58mm;
         height: 58mm;
-        border: 1mm dashed var(--green);
+        background: #ffffff;
         border-radius: 4mm;
-        background: repeating-linear-gradient(
-          45deg,
-          #f5fbf5,
-          #f5fbf5 3mm,
-          #e8f5e9 3mm,
-          #e8f5e9 6mm
-        );
         display: flex;
-        flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 2mm;
+        padding: 3mm;
+        box-shadow: inset 0 0 0 0.4mm rgba(37, 140, 33, 0.12);
+      }
+
+      .qr-placeholder img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
       }
 
       .qr-placeholder .corner {
@@ -378,14 +376,14 @@
 
       .qr-label {
         margin-top: 3mm;
-        background: #fff7e6;
-        border: 0.5mm solid #efd28a;
+        background: #e8f5e9;
+        border: 0.5mm solid rgba(37, 140, 33, 0.35);
         border-radius: 2.5mm;
         padding: 2.2mm 4.5mm;
         font-size: 9.5pt;
         font-weight: 700;
         letter-spacing: 0.03em;
-        color: #7a4a00;
+        color: var(--deep-green);
       }
 
       .qr-instruction {
@@ -461,11 +459,12 @@
       .footer {
         background: var(--deep-green);
         color: #ffffff;
-        padding: 4.5mm 12mm 5mm;
+        padding: 3mm 12mm 3.5mm;
         display: flex;
         align-items: center;
-        justify-content: space-between;
+        justify-content: center;
         gap: 6mm;
+        text-align: center;
       }
 
       .footer-main {
@@ -585,39 +584,18 @@
           <div
             class="qr-placeholder"
             role="img"
-            aria-label="QR code placeholder. The QR code will be added after the website is deployed."
+            aria-label="QR code linking to the Divine Care Pharmacy online booking page."
           >
-            <span class="corner tl"></span>
-            <span class="corner tr"></span>
-            <span class="corner bl"></span>
-            <span class="corner br"></span>
-            <svg
-              class="qr-icon"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.6"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <rect x="3" y="3" width="7" height="7" rx="1" />
-              <rect x="14" y="3" width="7" height="7" rx="1" />
-              <rect x="3" y="14" width="7" height="7" rx="1" />
-              <path d="M14 14h3v3h-3zM20 14h1M14 20h3M20 20h1M20 17v1" />
-            </svg>
-            <span class="qr-title">QR CODE</span>
-            <span class="qr-sub">Placeholder · not yet active</span>
+            <img src="qr-code.png" alt="Scan to book your appointment online" />
           </div>
 
           <div class="qr-label">
-            QR CODE COMING SOON – FINAL BOOKING LINK PENDING
+            SCAN &amp; BOOK NOW
           </div>
           <p class="qr-instruction">
-            Scan to book your appointment
+            Scan the QR code to book your appointment
             <span>
-              Scanning will be available after the website is deployed. Until
-              then, call 077 325 4201 or ask at the counter to book.
+              Or visit divine-care-pharmacy.vercel.app/book on your phone.
             </span>
           </p>
         </section>
@@ -685,10 +663,6 @@
           <div class="footer-sub">
             Thank you for choosing Divine Care Pharmacy, Pesalai.
           </div>
-        </div>
-        <div class="footer-services">
-          Doctor channeling · Blood &amp; urine testing<br />
-          Blood pressure · Blood sugar testing
         </div>
       </footer>
     </main>
