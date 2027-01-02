@@ -10,7 +10,7 @@ export type NavItem = {
 export const NAV_ITEMS: NavItem[] = [
   { href: '/staff', label: 'Dashboard', enabled: true },
   { href: '/staff/appointments', label: 'Appointments', enabled: true },
-  { href: '/staff/products', label: 'Products', enabled: false },
+  { href: '/staff/products', label: 'Products', enabled: true },
   { href: '/staff/stock', label: 'Stock', enabled: false },
   { href: '/staff/low-stock', label: 'Low Stock', enabled: false },
 ]
