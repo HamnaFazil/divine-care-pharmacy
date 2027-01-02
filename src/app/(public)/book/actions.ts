@@ -1,10 +1,18 @@
 'use server'
 
+import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
+
+import { localRateLimitMessage } from '@/lib/auth-errors'
 import {
   createAppointment,
   validateAppointmentInput,
 } from '@/lib/booking'
+import {
+  checkBookingLimit,
+  clientAddressFromHeaders,
+  recordBookingAttempt,
+} from '@/lib/rate-limit'
 import { getDaySlots, type DaySlot } from '@/lib/slots'
 
 export type GetSlotsResult =
@@ -93,6 +101,19 @@ export async function createAppointmentAction(
     const value = formData.get(key)
     return typeof value === 'string' ? value : ''
   }
+
+  const requestHeaders = await headers()
+  const clientAddress = clientAddressFromHeaders(requestHeaders)
+
+  const limitDecision = checkBookingLimit(clientAddress)
+  if (!limitDecision.allowed) {
+    return {
+      status: 'error',
+      message: localRateLimitMessage(limitDecision.retryAfterSeconds),
+    }
+  }
+
+  recordBookingAttempt(clientAddress)
 
   let result
   try {

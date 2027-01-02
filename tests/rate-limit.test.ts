@@ -2,12 +2,16 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import {
+  BOOKING_ATTEMPT_LIMIT,
+  bookingAttemptLimiter,
   LOGIN_CLIENT_LIMIT,
   RateLimiter,
+  checkBookingLimit,
   checkLoginLimits,
   clientAddressFromHeaders,
   loginAttemptLimiter,
   loginClientLimiter,
+  recordBookingAttempt,
   recordLoginFailure,
 } from '../src/lib/rate-limit.ts'
 
@@ -275,4 +279,71 @@ test('an exhausted client bucket refuses a fresh email', () => {
   if (!blocked.allowed) assert.ok(blocked.retryAfterSeconds >= 1)
 
   resetSharedLimiters()
+})
+
+test('booking rate limit allows the first ten attempts for one IP', () => {
+  const clock = { now: 0 }
+  const limiter = new RateLimiter(BOOKING_ATTEMPT_LIMIT, () => clock.now)
+  const ip = '203.0.113.10'
+
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    assert.equal(limiter.check(ip).allowed, true, `attempt ${attempt + 1}`)
+    limiter.recordAttempt(ip)
+  }
+
+  const blocked = limiter.check(ip)
+  assert.equal(blocked.allowed, false)
+  if (!blocked.allowed) {
+    assert.ok(blocked.retryAfterSeconds >= 1)
+  }
+})
+
+test('booking rate limit resets after ten minutes', () => {
+  const clock = { now: 0 }
+  const limiter = new RateLimiter(BOOKING_ATTEMPT_LIMIT, () => clock.now)
+  const ip = '203.0.113.11'
+
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    limiter.recordAttempt(ip)
+  }
+  assert.equal(limiter.check(ip).allowed, false)
+
+  clock.now = 10 * 60_000
+  assert.equal(limiter.check(ip).allowed, true)
+})
+
+test('booking rate limits are independent per IP', () => {
+  const clock = { now: 0 }
+  const limiter = new RateLimiter(BOOKING_ATTEMPT_LIMIT, () => clock.now)
+
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    limiter.recordAttempt('203.0.113.20')
+  }
+
+  assert.equal(limiter.check('203.0.113.20').allowed, false)
+  assert.equal(limiter.check('203.0.113.21').allowed, true)
+})
+
+test('booking rate limit skips a missing or invalid client address', () => {
+  assert.deepEqual(checkBookingLimit(null), { allowed: true })
+  assert.equal(clientAddressFromHeaders(new Headers()), null)
+  assert.equal(clientAddressFromHeaders(new Headers([['x-forwarded-for', 'not-an-ip']])), null)
+
+  const invalidHeaders = new Headers([['x-forwarded-for', '1.2.3.4, 5.6.7.8']])
+  assert.equal(clientAddressFromHeaders(invalidHeaders), null)
+  assert.deepEqual(checkBookingLimit(clientAddressFromHeaders(invalidHeaders)), {
+    allowed: true,
+  })
+})
+
+test('booking attempts are recorded for a trusted address', () => {
+  bookingAttemptLimiter.reset()
+  const ip = '203.0.113.30'
+
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    assert.equal(checkBookingLimit(ip).allowed, true)
+    recordBookingAttempt(ip)
+  }
+
+  assert.equal(checkBookingLimit(ip).allowed, false)
 })
