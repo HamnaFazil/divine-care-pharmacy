@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { requireUser } from '@/lib/auth'
 import { productSchema } from '@/lib/products'
 import { createClient } from '@/lib/supabase/server'
+import { sameProductIdentity } from '@/lib/products'
 
 type ActionResult = {
   ok: boolean
@@ -70,12 +71,9 @@ async function hasDuplicate(
 
     const rows = data ?? []
 
-    const found = rows.some(
-      (row) =>
-        normalize(row.name) === normalizedName &&
-        normalize(row.brand) === normalizedBrand,
-    )
-
+    const found = rows.some((row) =>
+  sameProductIdentity(row, { name, brand }),
+)
     if (found) return true
     if (rows.length === 0) return false
 
