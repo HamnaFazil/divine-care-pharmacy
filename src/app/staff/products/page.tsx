@@ -1,9 +1,10 @@
+import { Suspense } from 'react'
 import { requireUser } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
 import { productSchema } from '@/lib/products'
 import ProductsClient from './ProductsClient'
 
-export default async function ProductsPage() {
+async function ProductsContent() {
   await requireUser('/staff/products')
 
   const supabase = await createClient()
@@ -34,4 +35,12 @@ export default async function ProductsPage() {
   }))
 
   return <ProductsClient products={products} />
+}
+
+export default function ProductsPage() {
+  return (
+    <Suspense fallback={<p className="p-6">Loading products...</p>}>
+      <ProductsContent />
+    </Suspense>
+  )
 }
