@@ -1,7 +1,18 @@
 'use server'
 
+import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
-import { createAppointment } from '@/lib/booking'
+
+import { localRateLimitMessage } from '@/lib/auth-errors'
+import {
+  createAppointment,
+  validateAppointmentInput,
+} from '@/lib/booking'
+import {
+  checkBookingLimit,
+  clientAddressFromHeaders,
+  recordBookingAttempt,
+} from '@/lib/rate-limit'
 import { getDaySlots, type DaySlot } from '@/lib/slots'
 
 export type GetSlotsResult =
@@ -13,6 +24,53 @@ export type BookingFormState = {
   message?: string
   fieldErrors?: Record<string, string[]>
   slotUnavailable?: boolean
+}
+
+export type AppointmentFormInput = {
+  serviceId: string
+  date: string
+  time: string
+  name: string
+  phone: string
+  email: string
+  notes: string
+  website: string
+}
+
+export type ValidateDetailsResult =
+  | { ok: true }
+  | { ok: false; error?: string; fieldErrors: Record<string, string[]> }
+
+/** Checks the details step with the shared Zod schema. Never saves data. */
+export async function validateDetailsAction(
+  input: AppointmentFormInput,
+): Promise<ValidateDetailsResult> {
+  try {
+    const result = validateAppointmentInput({
+      serviceId: input.serviceId,
+      date: input.date,
+      time: input.time,
+      name: input.name,
+      phone: input.phone,
+      email: input.email,
+      notes: input.notes,
+      website: input.website,
+    })
+    if (!result.ok) {
+      return { ok: false, fieldErrors: result.fieldErrors }
+    }
+    return { ok: true }
+  } catch (error) {
+    console.error(
+      'validateDetailsAction failed',
+      error instanceof Error ? error.message : 'unknown error',
+    )
+    return {
+      ok: false,
+      error: 'Could not check your details. Please try again.',
+      fieldErrors: {},
+    }
+  }
 }
 
 export async function getSlotsAction(
@@ -43,6 +101,19 @@ export async function createAppointmentAction(
     const value = formData.get(key)
     return typeof value === 'string' ? value : ''
   }
+
+  const requestHeaders = await headers()
+  const clientAddress = clientAddressFromHeaders(requestHeaders)
+
+  const limitDecision = checkBookingLimit(clientAddress)
+  if (!limitDecision.allowed) {
+    return {
+      status: 'error',
+      message: localRateLimitMessage(limitDecision.retryAfterSeconds),
+    }
+  }
+
+  recordBookingAttempt(clientAddress)
 
   let result
   try {

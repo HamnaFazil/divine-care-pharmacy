@@ -77,8 +77,8 @@ export class RateLimiter {
     return { allowed: true, remaining: this.limit - bucket.count }
   }
 
-  /** Counts one failed attempt against a key. Do not call on success. */
-  recordFailure(key: string): void {
+  /** Counts one attempt against a key. */
+  recordAttempt(key: string): void {
     const currentTime = this.now()
     const bucket = this.buckets.get(key)
 
@@ -92,6 +92,11 @@ export class RateLimiter {
     }
 
     bucket.count += 1
+  }
+
+  /** Counts one failed attempt against a key. Do not call on success. */
+  recordFailure(key: string): void {
+    this.recordAttempt(key)
   }
 
   reset(key?: string): void {
@@ -232,4 +237,35 @@ export function clientAddressFromHeaders(headers: Headers): string | null {
     return isIP(value) === 0 ? null : value
   }
   return null
+}
+
+/** Ten booking attempts per trusted IP in ten minutes. */
+export const BOOKING_ATTEMPT_LIMIT: RateLimitOptions = {
+  limit: 10,
+  windowMs: 10 * 60_000,
+}
+
+export const bookingAttemptLimiter = new RateLimiter(BOOKING_ATTEMPT_LIMIT)
+
+export type BookingLimitDecision =
+  | { allowed: true }
+  | { allowed: false; retryAfterSeconds: number }
+
+/** Checks the booking limit for one trusted client address. */
+export function checkBookingLimit(
+  clientAddress: string | null,
+): BookingLimitDecision {
+  if (!clientAddress) return { allowed: true }
+
+  const decision = bookingAttemptLimiter.check(clientAddress)
+  if (!decision.allowed) return decision
+
+  return { allowed: true }
+}
+
+/** Records one booking attempt for a trusted client address. */
+export function recordBookingAttempt(clientAddress: string | null): void {
+  if (clientAddress) {
+    bookingAttemptLimiter.recordAttempt(clientAddress)
+  }
 }

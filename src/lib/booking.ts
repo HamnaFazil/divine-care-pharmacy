@@ -203,6 +203,21 @@ function toFieldErrors(error: z.ZodError): Record<string, string[]> {
   return fieldErrors
 }
 
+export type ValidateAppointmentResult =
+  | { ok: true; data: AppointmentPayload }
+  | { ok: false; fieldErrors: Record<string, string[]> }
+
+/** Runs the shared Zod schema without saving anything. */
+export function validateAppointmentInput(
+  input: unknown,
+): ValidateAppointmentResult {
+  const parsed = appointmentInputSchema.safeParse(input)
+  if (!parsed.success) {
+    return { ok: false, fieldErrors: toFieldErrors(parsed.error) }
+  }
+  return { ok: true, data: parsed.data }
+}
+
 /**
  * Inserts one pending appointment through the given client and returns only
  * the generated reference. PostgreSQL error 23505 means the unique index on
