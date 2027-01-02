@@ -3,8 +3,14 @@ import { requireUser } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
 import { productSchema } from '@/lib/products'
 import ProductsClient from './ProductsClient'
+import type { z } from 'zod'
 
 export const instant = false
+
+type Product = z.infer<typeof productSchema> & {
+  id: string
+  isActive: boolean
+}
 
 async function ProductsContent() {
   await requireUser('/staff/products')
@@ -17,10 +23,11 @@ async function ProductsContent() {
     .order('name')
 
   if (error) {
-    return <p>Could not load products. Please try again.</p>
+    return <p className="p-4">Could not load products. Please try again.</p>
   }
 
-  const products = []
+  const products: Product[] = []
+  let invalidCount = 0
 
   for (const row of data ?? []) {
     const result = productSchema.safeParse({
@@ -36,11 +43,8 @@ async function ProductsContent() {
     })
 
     if (!result.success) {
-      return (
-        <p className="p-4 text-red-600">
-          A product has invalid details. Please contact your administrator.
-        </p>
-      )
+      invalidCount++
+      continue
     }
 
     products.push({
@@ -50,7 +54,18 @@ async function ProductsContent() {
     })
   }
 
-  return <ProductsClient products={products} />
+  return (
+    <>
+      {invalidCount > 0 && (
+        <p role="alert" className="p-4 text-amber-800">
+          {invalidCount} product(s) could not be displayed because
+          their details are invalid. Please contact your administrator.
+        </p>
+      )}
+
+      <ProductsClient products={products} />
+    </>
+  )
 }
 
 export default function ProductsPage() {

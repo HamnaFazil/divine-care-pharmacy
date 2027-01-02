@@ -38,16 +38,31 @@ async function hasDuplicate(
   brand: string | null | undefined,
   excludeId?: string,
 ) {
-  const pageSize = 500
+  const normalizedName = normalize(name)
+  const normalizedBrand = normalize(brand)
+
+  // Escape SQL pattern characters in product names.
+  const pattern = name.trim().replace(/[\\%_]/g, '\\$&')
+
   let offset = 0
+  const pageSize = 100
 
   while (true) {
-    const { data, error } = await supabase
+    let query = supabase
       .from('products')
       .select('id, name, brand')
       .eq('is_active', true)
+      .ilike('name', pattern)
       .order('id')
-      .range(offset, offset + pageSize - 1)
+
+    if (excludeId) {
+      query = query.neq('id', excludeId)
+    }
+
+    const { data, error } = await query.range(
+      offset,
+      offset + pageSize - 1,
+    )
 
     if (error) {
       throw new Error('Could not check duplicate products.')
@@ -57,9 +72,8 @@ async function hasDuplicate(
 
     const found = rows.some(
       (row) =>
-        row.id !== excludeId &&
-        normalize(row.name) === normalize(name) &&
-        normalize(row.brand) === normalize(brand),
+        normalize(row.name) === normalizedName &&
+        normalize(row.brand) === normalizedBrand,
     )
 
     if (found) return true
@@ -68,7 +82,6 @@ async function hasDuplicate(
     offset += rows.length
   }
 }
-
 const duplicateWarning =
   'An active product with this name and brand already exists.'
 
