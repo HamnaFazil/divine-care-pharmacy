@@ -1,12 +1,12 @@
 import Link from 'next/link'
 import { Suspense } from 'react'
 import { requireUser } from '@/lib/auth'
-import {
-  getStockLevels,
-  type StockRow,
-  type StockStatus,
-} from '@/lib/stock'
+import { getStockLevels, type StockStatus } from '@/lib/stock'
 import { StatusBadge } from '@/components/shell/StatusBadge'
+import {
+  filterStockRows,
+  loadStockScreen,
+} from './stock-screen-state'
 
 export const instant = false
 
@@ -35,7 +35,7 @@ async function StockContent({ searchParams }: PageProps) {
   const status = statuses.some(
     (item) => item.value === params.status,
   )
-    ? params.status
+    ? params.status ?? ''
     : ''
 
   function statusUrl(nextStatus: string) {
@@ -51,11 +51,9 @@ async function StockContent({ searchParams }: PageProps) {
       : '/staff/stock'
   }
 
-  let products: StockRow[]
+  const result = await loadStockScreen(getStockLevels)
 
-  try {
-    products = await getStockLevels()
-  } catch {
+  if (!result.ok) {
     return (
       <section className="space-y-3 p-4 md:p-6">
         <h1 className="text-2xl font-semibold">
@@ -67,7 +65,7 @@ async function StockContent({ searchParams }: PageProps) {
         </p>
 
         <Link
-          href={statusUrl(status ?? '')}
+          href={statusUrl(status)}
           className="inline-block rounded border px-4 py-2"
         >
           Retry
@@ -76,16 +74,8 @@ async function StockContent({ searchParams }: PageProps) {
     )
   }
 
-  const filtered = products.filter((product) => {
-    const matchesStatus =
-      !status || product.status === status
-
-    const matchesSearch = product.name
-      .toLowerCase()
-      .includes(q.toLowerCase())
-
-    return matchesStatus && matchesSearch
-  })
+  const products = result.products
+  const filtered = filterStockRows(products, status, q)
 
   return (
     <section className="min-w-0 space-y-6 p-4 md:p-6">
@@ -114,8 +104,7 @@ async function StockContent({ searchParams }: PageProps) {
             {item.label} (
             {
               products.filter(
-                (product) =>
-                  product.status === item.value,
+                (product) => product.status === item.value,
               ).length
             }
             )
@@ -203,8 +192,7 @@ async function StockContent({ searchParams }: PageProps) {
                   </td>
 
                   <td className="p-3">
-                    {product.currentStock}{' '}
-                    {product.unit}
+                    {product.currentStock} {product.unit}
                   </td>
 
                   <td className="p-3">
@@ -229,13 +217,7 @@ async function StockContent({ searchParams }: PageProps) {
 
 export default function StockPage(props: PageProps) {
   return (
-    <Suspense
-      fallback={
-        <p className="p-6">
-          Loading stock...
-        </p>
-      }
-    >
+    <Suspense fallback={<p className="p-6">Loading stock...</p>}>
       <StockContent {...props} />
     </Suspense>
   )
