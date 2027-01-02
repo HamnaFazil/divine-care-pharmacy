@@ -128,52 +128,97 @@ test('expired keys are dropped before live keys are evicted', () => {
   assert.deepEqual(limiter.check('fresh'), { allowed: true, remaining: 4 })
 })
 
-test('spoofed forwarding headers are ignored', () => {
-  const spoofed = new Headers({
-    'x-forwarded-for': '203.0.113.7',
-    'x-real-ip': '203.0.113.9',
-  })
-  const rotated = new Headers({ 'x-forwarded-for': '198.51.100.1' })
-
-  assert.equal(clientAddressFromHeaders(spoofed), null)
-  assert.equal(clientAddressFromHeaders(rotated), null)
-})
-
-test("the platform's own client address header is used", () => {
-  const netlifyHeaders = new Headers({
-    'x-nf-client-connection-ip': '203.0.113.7',
-    'x-forwarded-for': '10.0.0.1',
-  })
-
-  assert.equal(clientAddressFromHeaders(netlifyHeaders), '203.0.113.7')
+test('the Vercel client address headers are read', () => {
   assert.equal(
     clientAddressFromHeaders(
-      new Headers({ 'x-nf-client-connection-ip': '   ' }),
+      new Headers({ 'x-vercel-forwarded-for': '203.0.113.7' }),
     ),
+    '203.0.113.7',
+  )
+  assert.equal(
+    clientAddressFromHeaders(new Headers({ 'x-real-ip': '203.0.113.9' })),
+    '203.0.113.9',
+  )
+  assert.equal(
+    clientAddressFromHeaders(new Headers({ 'x-forwarded-for': ' 2001:db8::1 ' })),
+    '2001:db8::1',
+  )
+})
+
+test('Vercel headers are read in order of trust', () => {
+  const all = new Headers({
+    'x-vercel-forwarded-for': '203.0.113.7',
+    'x-real-ip': '203.0.113.8',
+    'x-forwarded-for': '203.0.113.9',
+  })
+  assert.equal(clientAddressFromHeaders(all), '203.0.113.7')
+
+  const noVercel = new Headers({
+    'x-real-ip': '203.0.113.8',
+    'x-forwarded-for': '203.0.113.9',
+  })
+  assert.equal(clientAddressFromHeaders(noVercel), '203.0.113.8')
+})
+
+test('a missing address returns null', () => {
+  assert.equal(clientAddressFromHeaders(new Headers()), null)
+  assert.equal(
+    clientAddressFromHeaders(new Headers({ 'x-real-ip': '   ' })),
+    null,
+  )
+  assert.equal(
+    clientAddressFromHeaders(new Headers({ 'x-nf-client-connection-ip': '203.0.113.7' })),
     null,
   )
 })
 
-test('rotating a spoofed forwarding header cannot bypass the per-email limit', () => {
-  const clock = { now: 0 }
-  const limiter = limiterWith({ limit: 5, windowMs: 300_000 }, clock)
+test('an invalid address is rejected rather than trusted', () => {
+  for (const value of [
+    'not-an-ip',
+    '999.1.1.1',
+    '203.0.113.7, 198.51.100.1',
+    '203.0.113.7:1234',
+    'unknown',
+    '203.0.113.7 extra',
+  ]) {
+    assert.equal(
+      clientAddressFromHeaders(new Headers({ 'x-vercel-forwarded-for': value })),
+      null,
+      `expected ${JSON.stringify(value)} to be rejected`,
+    )
+  }
+
+  // An invalid higher-priority header must not fall through to another one.
+  const mixed = new Headers({
+    'x-vercel-forwarded-for': 'not-an-ip',
+    'x-forwarded-for': '203.0.113.9',
+  })
+  assert.equal(clientAddressFromHeaders(mixed), null)
+})
+
+test('a spoofed forwarding header cannot bypass the per-email limit', () => {
+  resetSharedLimiters()
   const email = 'staff@example.com'
   const allowed: boolean[] = []
 
   for (let attempt = 0; attempt < 6; attempt += 1) {
     // Each request claims a different forwarding address, as an attacker would.
-    const rotated = new Headers({
+    // A non-IP claim is rejected, and a valid one still never touches the
+    // per-email bucket, which is keyed on the email alone.
+    const spoofed = new Headers({
       'x-forwarded-for': `198.51.100.${attempt}`,
     })
-    assert.equal(clientAddressFromHeaders(rotated), null)
+    const nullHeaders = new Headers({ 'x-forwarded-for': 'spoofed' })
+    assert.equal(clientAddressFromHeaders(nullHeaders), null)
 
-    const decision = limiter.check(email)
+    const address = clientAddressFromHeaders(spoofed)
+    const decision = checkLoginLimits(email, address)
     allowed.push(decision.allowed)
-    if (!decision.allowed) break
-    limiter.recordFailure(email)
+    if (decision.allowed) recordLoginFailure(email, address)
   }
 
   assert.deepEqual(allowed, [true, true, true, true, true, false])
+  resetSharedLimiters()
 })
 
 test('the email limit and the client limit stay independent', () => {
